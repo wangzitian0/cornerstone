@@ -1,0 +1,10 @@
+# ~/.zshrc. The shared parts are in the two files beside it, so that another setup can source them
+# and keep its own lines in between.
+source "${${(%):-%N}:A:h}/shell.zsh"
+
+export PATH="$HOME/.local/bin:$PATH"
+
+# This machine only: paths, proxies, aliases. Never committed. Secrets stay in 1Password.
+[ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
+
+source "${${(%):-%N}:A:h}/hooks.zsh"

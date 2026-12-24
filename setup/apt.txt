@@ -1,0 +1,15 @@
+git
+zsh
+curl
+ca-certificates
+jq
+tree
+gh
+direnv
+ripgrep
+fd-find
+fzf
+shellcheck
+gitleaks
+podman
+python3

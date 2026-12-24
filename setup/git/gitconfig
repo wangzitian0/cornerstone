@@ -1,0 +1,14 @@
+[user]
+	useConfigOnly = true
+[init]
+	defaultBranch = master
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !gh auth git-credential
+
+# Your name, email and anything private to this machine. Keep it last so that it wins.
+[include]
+	path = ~/.gitconfig.local
