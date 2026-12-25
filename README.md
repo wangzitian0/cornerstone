@@ -13,7 +13,7 @@ Both installers link files into your home directory. A file that is already ther
 
 `setup/install.sh --skip-packages` only links the config files. `--packages-only` does everything else, for a setup that keeps its own dotfiles.
 
-A client is installed by its vendor's installer, only when it is missing. Those installers edit shell start files, so the start files are put back as they were afterwards.
+A client is installed by its vendor's installer, only when it is missing. Those installers edit shell start files, so the start files are put back as they were afterwards. What they held in the meantime is kept under `~/.dotfiles-backup/`.
 
 ## A new employee's identity
 
