@@ -6,6 +6,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 engine="$(command -v podman || command -v docker)" || { echo "needs podman or docker" >&2; exit 2; }
+# ci.sh wants a clean clone. Git is not in the image, so ask here, before the long part.
+[ -z "$(git -C "$here" status --porcelain 2>/dev/null)" ] || { echo "commit first: ci.sh checks that the clone is clean" >&2; exit 2; }
 args=(run --rm -e CI=true -v "$here:/src:ro")
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy; do
   [ -z "${!name:-}" ] || args+=(-e "$name=${!name}")
@@ -19,4 +21,6 @@ fi
 # shellcheck disable=SC2086,SC2016
 "$engine" ${ENGINE_ARGS:-} "${args[@]}" ${RUN_ARGS:-} docker.io/library/ubuntu:24.04 bash -c '
   for tool in git zsh curl python3 node; do command -v "$tool" >/dev/null || echo "not in the image: $tool"; done
+  # apt reads none of the CA variables above, and some of the apt sources are https.
+  [ ! -f /extra-ca.crt ] || echo "Acquire::https::CaInfo \"/extra-ca.crt\";" >/etc/apt/apt.conf.d/99extra-ca
   cp -R /src /root/cornerstone && bash /root/cornerstone/ci.sh'

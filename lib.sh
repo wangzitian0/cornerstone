@@ -13,7 +13,7 @@ set_aside() {
   relative="${1#"$HOME"/}"
   relative="${relative#/}"
   mkdir -p "$root/$stamp.$n/$(dirname "$relative")"
-  mv "$1" "$root/$stamp.$n/$relative"
+  mv "$1" "$root/$stamp.$n/$relative" || return 1
   # shellcheck disable=SC2034  # read by the installer that sources this file
   SET_ASIDE=1
   echo "kept your old file: $root/$stamp.$n/$relative"
@@ -32,4 +32,85 @@ link() {
   fi
   ln -s "$1" "$2"
   echo "linked $2"
+}
+
+# The last one is fish's: Antigravity's installer edits it too.
+start_files=(.zshrc .zshenv .zprofile .bashrc .bash_profile .profile .config/fish/config.fish)
+
+# The permission string of what a path leads to, the same on GNU and BSD.
+# shellcheck disable=SC2012
+permissions() { ls -ldL "$1" 2>/dev/null | cut -c1-10; }
+
+# keep_start_files <command...>: run it, then put the shell start files back exactly as they
+# were, also when it fails. Vendor installers append to them, through our links too.
+keep_start_files() (
+  saved="$(mktemp -d)" || exit 1
+  for name in "${start_files[@]}"; do
+    file="$HOME/$name" copy="$saved/${name##*/}"
+    if [ -L "$file" ]; then readlink "$file" >"$copy.link" || exit 1; fi
+    if [ -f "$file" ]; then
+      cp -p "$file" "$copy" || exit 1
+    elif [ ! -e "$file" ]; then
+      : >"$copy.absent" # also a link that leads nowhere
+    fi
+  done
+  trap 'restore_start_files "$saved"' EXIT
+  "$@"
+)
+
+# Where a link leads in the end, also when nothing is there yet. Gives up on a loop.
+link_end() {
+  local end="$1" target hops=0
+  while [ -L "$end" ] && [ "$hops" -lt 40 ]; do
+    target="$(readlink "$end")"
+    case "$target" in /*) end="$target" ;; *) end="$(dirname "$end")/$target" ;; esac
+    hops=$((hops + 1))
+  done
+  echo "$end"
+}
+
+# The second half of keep_start_files. First what each path is, then what it holds.
+# A file that was not there before is kept aside, never deleted.
+restore_start_files() {
+  set +e # one file that cannot be restored must not stop the others
+  trap '' HUP INT TERM
+  local name file copy target end failed=0
+  for name in "${start_files[@]}"; do
+    file="$HOME/$name" copy="$1/${name##*/}"
+    if [ -e "$copy.link" ]; then
+      target="$(cat "$copy.link")"
+      if [ "$(readlink "$file")" != "$target" ]; then
+        if [ -L "$file" ]; then rm -f "$file"; elif [ -f "$file" ]; then set_aside "$file"; fi
+        ln -s "$target" "$file" || failed=1
+      fi
+    elif [ -e "$copy.absent" ]; then
+      if [ -L "$file" ]; then
+        rm -f "$file" || failed=1
+      elif [ -f "$file" ]; then
+        set_aside "$file" || failed=1
+      fi
+    elif [ -L "$file" ]; then
+      rm -f "$file" || failed=1
+    fi
+  done
+  for name in "${start_files[@]}"; do
+    file="$HOME/$name" copy="$1/${name##*/}"
+    if [ -e "$copy" ]; then
+      cmp -s "$copy" "$file" && [ "$(permissions "$copy")" = "$(permissions "$file")" ] && continue
+      # Write to the file itself: not every cp writes through a link.
+      cp -p "$copy" "$(link_end "$file")" || failed=1
+    elif [ -e "$copy.link" ] && [ -e "$copy.absent" ] && [ -f "$file" ]; then
+      # The link led nowhere before, so the file it leads to now is new.
+      end="$(link_end "$file")"
+      # set_aside keeps the path relative to HOME, so it must hold no "..".
+      end="$(cd "$(dirname "$end")" && pwd -P)/$(basename "$end")"
+      set_aside "$end" || failed=1
+    fi
+  done
+  if [ "$failed" = 0 ]; then
+    rm -rf "$1"
+  else
+    echo "could not restore every shell start file; the originals are in $1" >&2
+    exit 1
+  fi
 }

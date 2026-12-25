@@ -43,6 +43,21 @@ clean python3 "$box/home/.local/bin/ws-pr-gate" --help >/dev/null
 clean python3 "$box/home/.local/bin/ws-delivery-status" --help >/dev/null
 echo "PASS: $links links, all inside the folder"
 
+# A vendor installer may edit shell start files, through our link too, and then fail.
+echo mine >"$box/home/.profile"
+# shellcheck disable=SC2016
+if clean bash -c 'set -euo pipefail; . "$1/lib.sh"
+  edit() { : >"$HOME/edit-ran"; echo edited >>"$HOME/.zshrc"; : >"$HOME/.profile"; echo new >"$HOME/.bashrc"; false; }
+  keep_start_files edit' - "$box/copy" >/dev/null 2>&1; then
+  fail "a failing installer was not reported"
+fi
+[ -e "$box/home/edit-ran" ] || fail "cannot tell: the stand-in installer did not run"
+expect .zshrc setup/zsh/zshrc
+cmp -s "$box/copy/setup/zsh/zshrc" "$here/setup/zsh/zshrc" || fail "an installer's edit stayed in the folder"
+[ "$(cat "$box/home/.profile")" = mine ] || fail "a start file of yours was not put back"
+[ ! -e "$box/home/.bashrc" ] || fail "a start file that an installer created stayed"
+echo "PASS: start files are put back after an installer that edits them and fails"
+
 if command -v zsh >/dev/null 2>&1; then
   [ "$(clean zsh -i -c 'p8 10:00' 2>/dev/null)" = "18:30" ] || fail "zsh did not load the config"
   echo "PASS: zsh loads the config"

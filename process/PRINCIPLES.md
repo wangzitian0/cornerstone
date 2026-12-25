@@ -37,3 +37,9 @@ Example: an agent changed a mapping without first asking why it had been kept ap
 What production runs or stores changes only with an explicit yes: a deploy, a production secret or data write, a DNS or host change, a release that cannot be recalled. Publishing is such a release. Everything else is yours to finish, and a rule or check that holds other work for a person is a defect.
 
 Example: agents handed their owner decisions that had nothing to do with production more than twenty times. It was filed as a fault in the rules, to be fixed at their source.
+
+## Report what it means for the reader
+
+Lead with what it means for the reader's goal, in plain words and in their language. Conclusion first; details after, or on request. Explain an identifier when you use one. A change that is not merged is "in review", not done. Say what you did not verify.
+
+Example: after several reports full of commit IDs and check names, the reader said they could not tell what any of it meant.
