@@ -61,7 +61,7 @@ install_linux() {
   fi
 
   if apt_has gitleaks; then
-    "${apt[@]}" install -y -qq gitleaks
+    "${apt[@]}" install -y -qq gitleaks || echo "NOT INSTALLED: gitleaks, apt could not install it" >&2
   else
     echo "NOT INSTALLED: gitleaks, apt has no package for it here" >&2
   fi
@@ -69,7 +69,7 @@ install_linux() {
   # Not in apt.txt: a node from another source must not be replaced.
   if ! command -v node >/dev/null 2>&1; then
     echo "installing node"
-    "${apt[@]}" install -y -qq nodejs npm
+    "${apt[@]}" install -y -qq nodejs npm || echo "NOT INSTALLED: node, apt could not install it" >&2
   fi
 
   if ! have op; then
@@ -138,14 +138,18 @@ if [ "$packages" = 1 ]; then
   if [ "$(uname -s)" = Darwin ] || command -v brew >/dev/null 2>&1; then
     if ! command -v brew >/dev/null 2>&1; then
       /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-      for prefix in /opt/homebrew /usr/local; do
-        [ -x "$prefix/bin/brew" ] && { eval "$("$prefix/bin/brew" shellenv)"; break; }
-      done
+      brew_on_path
     fi
     brew bundle --file="$here/Brewfile" || { echo "NOT INSTALLED: part of the Brewfile, see above" >&2; status=1; }
     have op || echo "NOT INSTALLED: op, the Brewfile takes it from a cask that only macOS has" >&2
   elif command -v apt-get >/dev/null 2>&1; then
-    install_linux
+    # In a shell of its own, so that a step that fails ends that part only. Not as
+    # `install_linux ||`: that would switch errexit off inside it.
+    set +e
+    (set -e; install_linux)
+    code=$?
+    set -e
+    [ "$code" = 0 ] || { echo "NOT INSTALLED: part of the Linux packages, see above" >&2; status=1; }
   else
     echo "Neither Homebrew nor apt-get here: the base packages are taken to be installed already." >&2
   fi
@@ -155,7 +159,7 @@ if [ "$packages" = 1 ]; then
   fi
   # Not without oh-my-zsh: the plugin folders would make the next run take it for installed.
   for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
-    dir="$HOME/.oh-my-zsh/custom/plugins/$plugin"
+    dir="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/$plugin"
     [ ! -d "$HOME/.oh-my-zsh" ] || [ -d "$dir" ] || git clone -q --depth 1 "https://github.com/zsh-users/$plugin" "$dir" ||
       { echo "NOT INSTALLED: $plugin, the clone failed" >&2; status=1; }
   done
@@ -176,12 +180,8 @@ note="# Reads the shared settings. Lines added here stay on this machine."
 for name in zshenv zshrc; do
   include_file "$here/zsh/$name" "$HOME/.$name" "$note" "source $(shell_quote "$here/zsh/$name")"
 done
-# An XDG git config would still apply beside ~/.gitconfig.
-if [ -e "$HOME/.config/git/config" ] && [ ! -L "$HOME/.config/git/config" ]; then
-  set_aside "$HOME/.config/git/config"
-fi
+prepare_home
 include_file "$here/git/gitconfig" "$HOME/.gitconfig" "$note" "[include]" "	path = \"$here/git/gitconfig\""
-mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 include_file "$here/ssh/config" "$HOME/.ssh/config" "$note" "Include \"$here/ssh/config\""
 
 warn_changes "$(cd "$here/.." && pwd -P)" setup/zsh setup/git setup/ssh

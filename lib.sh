@@ -24,6 +24,24 @@ set_aside() {
   echo "kept your old file: $root/$stamp.$n/$relative"
 }
 
+# Homebrew on PATH, where it is installed but this shell does not know it yet.
+brew_on_path() {
+  local prefix
+  for prefix in /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+    command -v brew >/dev/null 2>&1 && return 0
+    if [ -x "$prefix/bin/brew" ]; then eval "$("$prefix/bin/brew" shellenv)"; fi
+  done
+}
+
+# What a home needs before its git and ssh files are written.
+prepare_home() {
+  # An XDG git config would still apply beside ~/.gitconfig.
+  if [ -e "$HOME/.config/git/config" ] && [ ! -L "$HOME/.config/git/config" ]; then
+    set_aside "$HOME/.config/git/config"
+  fi
+  mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+}
+
 # link <source> <destination>: point the destination at the source, keeping what was there.
 link() {
   # -ef: the destination already is the source, directly or through any symlink.

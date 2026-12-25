@@ -76,6 +76,23 @@ else
   echo "$out"; fail "downloads down: exit $code, or the config files are missing"
 fi
 
+# The same on the apt path, which only Linux takes.
+if [ "$(uname -s)" = Linux ]; then
+  mkdir -p "$box/apt" "$box/new-apt"
+  cp "$box/offline/curl" "$box/offline/git" "$box/apt/"
+  printf '#!/bin/sh\nexit 100\n' >"$box/apt/apt-get"
+  # shellcheck disable=SC2016 # the stub expands this, not this script
+  printf '#!/bin/sh\nexec "$@"\n' >"$box/apt/sudo"
+  chmod +x "$box/apt/apt-get" "$box/apt/sudo"
+  code=0
+  out="$(env -i HOME="$box/new-apt" PATH="$box/apt:/usr/bin:/bin" TERM=dumb bash "$box/copy/setup/install.sh" 2>&1)" || code=$?
+  if [ "$code" = 1 ] && grep -q '^NOT INSTALLED: part of the Linux packages' <<<"$out" && [ -e "$box/new-apt/.zshrc" ] && [ -e "$box/new-apt/.gitconfig" ]; then
+    echo "PASS: with apt failing, the config files are still written and the run fails"
+  else
+    echo "$out"; fail "apt failing: exit $code, or the config files are missing"
+  fi
+fi
+
 # What tools write into your own files stays out of the folder, and running the installers
 # again keeps it.
 install_again() {
