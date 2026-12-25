@@ -7,7 +7,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 engine="$(command -v podman || command -v docker)" || { echo "needs podman or docker" >&2; exit 2; }
 # ci.sh wants a clean clone. Git is not in the image, so ask here, before the long part.
-[ -z "$(git -C "$here" status --porcelain 2>/dev/null)" ] || { echo "commit first: ci.sh checks that the clone is clean" >&2; exit 2; }
+[ -z "$(GIT_CONFIG_GLOBAL=/dev/null git -C "$here" status --porcelain 2>/dev/null)" ] || { echo "commit first: ci.sh checks that the clone is clean" >&2; exit 2; }
 args=(run --rm -e CI=true -v "$here:/src:ro")
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy; do
   [ -z "${!name:-}" ] || args+=(-e "$name=${!name}")
