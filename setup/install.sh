@@ -155,10 +155,6 @@ if [ "$packages" = 1 ] && ! have codex && [ -x "$codex_app" ]; then link "$codex
 
 if [ "$packages" = 1 ]; then keep_start_files vendor_installs; fi
 
-# This repository is public: its own clone checks what it pushes.
-repo="$(cd "$here/.." && pwd -P)"
-guard_clone "$repo"
-
 [ "$links" = 1 ] || exit 0
 
 # Tools write into these four (installers, `git config --global`, `gh auth login`), so each is a
@@ -175,7 +171,7 @@ include_file "$here/git/gitconfig" "$HOME/.gitconfig" "$note" "[include]" "	path
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 include_file "$here/ssh/config" "$HOME/.ssh/config" "$note" "Include \"$here/ssh/config\""
 
-warn_changes "$repo" setup/zsh setup/git setup/ssh
+warn_changes "$(cd "$here/.." && pwd -P)" setup/zsh setup/git setup/ssh
 
 # with-env and the file of variables it reads, which stays outside the repository.
 link "$here/bin/with-env" "$HOME/.local/bin/with-env"

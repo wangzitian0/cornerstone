@@ -16,8 +16,7 @@ codex_home="${CODEX_HOME:-$HOME/.codex}"
 
 # A client may write into its own rules file, so none of them is a link into this repository.
 principles="$here/PRINCIPLES.md"
-repo="$(cd "$here/.." && pwd -P)"
-warn_changes "$repo" process/PRINCIPLES.md
+warn_changes "$(cd "$here/.." && pwd -P)" process/PRINCIPLES.md
 case "$principles" in
   *[[:space:]]*) copy_file "$principles" "$claude_home/CLAUDE.md" ;; # an import path ends at a space
   *) include_file "$principles" "$claude_home/CLAUDE.md" "<!-- Shared principles. Lines added here stay on this machine. -->" "@$principles" ;;
@@ -42,6 +41,3 @@ if [ -d "$here/bin" ]; then
     link "$tool" "$HOME/.local/bin/$name"
   done
 fi
-
-# This repository is public: its own clone checks what it pushes.
-guard_clone "$repo"

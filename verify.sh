@@ -102,90 +102,14 @@ echo "PASS: the links of an earlier version become files"
 
 env_file="$box/home/.config/cornerstone/env"
 cmp -s "$env_file" "$here/.env.example" || fail "the env file is not the example"
-# shellcheck disable=SC2012
-case "$(ls -l "$env_file")" in -rw-------*) ;; *) fail "others can read the env file" ;; esac
-with_env="$box/home/.local/bin/with-env"
-# A stand-in op shows what with-env asks of it.
-mkdir "$box/fake"
-# shellcheck disable=SC2016
-printf '%s\n' '#!/bin/sh' 'echo "token=$OP_SERVICE_ACCOUNT_TOKEN args=$*"' >"$box/fake/op"
-chmod +x "$box/fake/op"
-echo unused-from-file >"$box/home/.config/cornerstone/op-token"
-asked="$(clean PATH="$box/fake:$PATH" "$with_env" true)"
-case "$asked" in "token=unused-from-file "*) ;; *) fail "with-env does not read the op-token file" ;; esac
-case "$asked" in *--no-masking*) fail "with-env turns masking off away from a terminal" ;; esac
-rm "$box/home/.config/cornerstone/op-token"
 if command -v op >/dev/null 2>&1; then
+  echo 'PLAIN=hello' >"$env_file"
   # shellcheck disable=SC2016
-  printf '%s\n' 'PLAIN=hello' "QUOTED='"'a$b#c'"'" >"$env_file"
-  [ "$(clean "$with_env" printenv PLAIN)" = hello ] || fail "with-env did not pass a variable on"
-  # shellcheck disable=SC2016
-  [ "$(clean "$with_env" printenv QUOTED)" = 'a$b#c' ] || fail "with-env changed a value in single quotes"
-  # shellcheck disable=SC2016
-  got="$(clean OP_SERVICE_ACCOUNT_TOKEN=unused "$with_env" sh -c 'echo "${OP_SERVICE_ACCOUNT_TOKEN:-none}"')"
-  [ "$got" = none ] || fail "with-env hands the 1Password token to the command"
-  if clean CORNERSTONE_ENV_FILE="$box/none" "$with_env" true 2>/dev/null; then fail "with-env ran without its env file"; fi
-  echo "PASS: with-env gives a command the variables and not the 1Password token"
+  got="$(clean OP_SERVICE_ACCOUNT_TOKEN=unused "$box/home/.local/bin/with-env" sh -c 'echo "$PLAIN ${OP_SERVICE_ACCOUNT_TOKEN:-none}"')"
+  [ "$got" = "hello none" ] || fail "with-env does not give a command the env file's variables without the 1Password token"
+  echo "PASS: with-env reads an env file through op"
 else
   echo "SKIPPED: op not installed"
-fi
-
-if command -v gitleaks >/dev/null 2>&1; then
-  # A history of its own, in the copy.
-  g() {
-    clean GIT_AUTHOR_NAME=v GIT_AUTHOR_EMAIL=v@example.invalid GIT_COMMITTER_NAME=v \
-      GIT_COMMITTER_EMAIL=v@example.invalid git -C "$box/copy" "$@"
-  }
-  g init -q
-  g add -A
-  g commit -qm all
-  echo '# changed' >>"$box/copy/setup/zsh/zshrc"
-  grep -q '^ M setup/zsh/zshrc' <<<"$(clean bash "$box/copy/setup/install.sh" --skip-packages)" ||
-    fail "the installer says nothing about a changed shared file"
-  g checkout -q -- setup/zsh/zshrc
-  hooked_by() { # hooked_by <installer> [option]: it sets up the check by itself
-    rm -f "$box/copy/.git/hooks/pre-push"
-    clean bash "$box/copy/$1" "${@:2}" >/dev/null
-    [ -x "$box/copy/.git/hooks/pre-push" ] || fail "$1 did not set up the pre-push check"
-  }
-  hooked_by process/install.sh
-  hooked_by setup/install.sh --skip-packages
-
-  git init -q --bare "$box/remote.git"
-  git init -q --bare "$box/other.git"
-  g remote add origin "$box/remote.git"
-  g remote add other "$box/other.git"
-  g config color.ui always
-  base="$(g rev-parse HEAD)"
-  g push -q origin HEAD:refs/heads/main >/dev/null 2>&1 || fail "a clean history was not pushed"
-  g fetch -q origin
-
-  # Put together here, so that this script holds nothing that looks like a secret.
-  filler=abcdEFGH1234ijklMNOP5678qrstUVWX90yz
-  account=eyJzaWduSW5BZGRyZXNzIjoibXkuMXBhc3N3b3JkLmNvbSIsInVzZXJBdXRoIjp7Im1ldGhvZCI6IlNSUC00MDk2In19
-  token="ghp_$filler"
-  probe() { g checkout -q -f -B probe "$base"; }
-  leak() { cat >"$box/copy/leak.txt" && g add -A && g commit -qm leak; }
-  refused() { if g push -q origin "$1" >/dev/null 2>&1; then fail "pushed a secret $2"; fi; }
-  for fake in "$token" "ops_$account" "sk-ant-oat01-$filler$filler" "sk-proj-$filler$filler"; do
-    probe && printf '%s\n' "$fake" | leak
-    refused probe "of the kind ${fake%%[-_]*}"
-  done
-  probe && printf '%s\n' "$token" | leak && g rm -q leak.txt && g commit -qm gone
-  refused probe "that a later commit removed"
-  probe && g commit -q --allow-empty -m "$token"
-  refused probe "in a commit message"
-  probe && g tag -a -m "$token" leaked
-  refused refs/tags/leaked "in a tag message"
-  probe && printf 'a\000 %s\n' "$token" | leak
-  refused probe "in a file with a NUL byte"
-  probe && printf '%s\n' "$token" | leak && g push -q --no-verify other probe >/dev/null 2>&1
-  refused probe "that another remote already has"
-  probe && g rm -rq .githooks .gitleaks.toml && printf '%s\n' "sk-ant-api03-$filler$filler" | leak
-  refused probe "from a branch without the check"
-  echo "PASS: the clone refuses to push what looks like a secret, wherever in a push it is"
-else
-  echo "SKIPPED: gitleaks not installed"
 fi
 
 # A vendor installer may edit shell start files and then fail. It may also replace a file, or

@@ -40,15 +40,15 @@ Run both installers, open a new `zsh`, and then give the employee its own accoun
 
 An employee has the same environment as its owner, so give each account only the permissions the work needs.
 
-## Pushing to this repository
+## Secrets in this repository
 
-It is public. Both installers put a check into its clone that runs before a push: every file and every commit or tag message about to be sent is scanned by [`gitleaks`](.gitleaks.toml), and a push that holds what looks like a secret is refused. It knows token formats, not private names, and does not look inside compressed files. It is not there if the clone has its own `core.hooksPath` or `pre-push` hook (the installer says so), and `git push --no-verify` skips it.
+It is public. CI scans its whole history with [`gitleaks`](.gitleaks.toml), after a push: a secret found there has to be revoked. Before a push, GitHub's push protection, on by default for your account, stops the kinds it knows.
 
 ## How you know it works
 
 | Command | What it shows | What it cannot show |
 |---|---|---|
-| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` and the pre-push check work; Claude Code and Codex list the skills and load the principles | Package installation; reading from a real 1Password account |
+| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; Claude Code and Codex list the skills and load the principles | Package installation; reading from a real 1Password account |
 | `uv run prove.py` | Z3: the model of the step that puts a file in place loses nothing, and the clock arithmetic is right for any offset. Runs: the real `link`, `include_file`, `copy_file`, `p8`, `p9` and `tt` behave that way on the states and inputs it tries | States it does not try; every other line of the scripts |
 | `bash clean-machine.sh` | Everything, starting from an empty Ubuntu image: each listed tool answers in a new `zsh`, the clone stays clean, a second run installs nothing | macOS; signing in |
 

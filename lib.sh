@@ -92,36 +92,6 @@ shell_quote() {
   printf "'%s'" "${1//\'/$escaped}"
 }
 
-# guard_clone <repository>: put its pre-push secret check into the clone's own hooks folder,
-# where it stays whichever branch is checked out. Hooks that are already there are left alone.
-guard_clone() {
-  local repo="$1" common hooks elsewhere file
-  [[ -e "$repo/.git" ]] && command -v git >/dev/null 2>&1 || return 0
-  # An employee may install from a clone that is not its own: git refuses it, or it is read-only.
-  common="$(git -C "$repo" rev-parse --git-common-dir 2>/dev/null)" || common=""
-  case "$common" in "" | /*) ;; *) common="$repo/$common" ;; esac
-  if [[ -z "$common" || ! -w "$common" || (-e "$common/hooks" && ! -w "$common/hooks") ]]; then
-    echo "NOTE: pushes from $repo are not checked for secrets: this user cannot set up its hooks"
-    return 0
-  fi
-  hooks="$common/hooks"
-  elsewhere="$(git -C "$repo" config --get core.hooksPath || true)"
-  if [[ -n "$elsewhere" && ! "$elsewhere" -ef "$hooks" ]]; then
-    echo "NOTE: pushes from $repo are not checked for secrets: core.hooksPath is $elsewhere"
-    return 0
-  fi
-  if [[ -e "$hooks/pre-push" || -L "$hooks/pre-push" ]] && ! grep -qF "cornerstone pre-push check" "$hooks/pre-push" 2>/dev/null; then
-    echo "NOTE: pushes from $repo are not checked for secrets: it already has a pre-push hook"
-    return 0
-  fi
-  mkdir -p "$hooks"
-  for file in .gitleaks.toml:gitleaks.toml .githooks/pre-push:pre-push; do
-    cp "$repo/${file%:*}" "$hooks/${file#*:}.new"
-    mv -f "$hooks/${file#*:}.new" "$hooks/${file#*:}"
-  done
-  chmod 755 "$hooks/pre-push"
-}
-
 # warn_changes <repository> <path>...: say which shared files differ from what was committed. An
 # earlier version linked them into HOME, so what a tool wrote then is still in them.
 warn_changes() {
