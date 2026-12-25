@@ -37,7 +37,7 @@ Run this after `ssot`. `auto` runs the fast local pre-flight check, drives the P
 
 ## When to stop
 
-Only the production reservation returns a decision to the owner (Root section `Production reservation`). Merge is not deploy. After the merge, report the merge SHA and the staging evidence. The `close` skill section 3 owns release-train production questions; other Repo-tier production paths (such as canonical release-checkout updates or package publishes) follow Root `Production reservation`.
+Only the production reservation returns a decision to the owner (Root section `Production reservation`). Merge is not deploy. After the merge, report the merge SHA and the staging evidence. The `close` skill section 3 owns release-train production questions; other Repo-tier production paths (such as canonical release-checkout updates or npm publishes) follow Root `Production reservation`.
 
 Stop the action, but do not ask the owner, in two cases:
 

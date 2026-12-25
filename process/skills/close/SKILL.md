@@ -79,7 +79,7 @@ If the reality probe fails, is empty, or is unperformed, the session MUST exit a
 
 ## 3. Production gatekeeper (release promotion tasks)
 
-Merge, staging deploy, and production deploy are three separate stages (`Stage 1 merge -> Stage 2 staging -> Stage 3 production`). When the Workspace or Repo tier defines a production release train and promotion threshold, report all stages with evidence and follow that tier's prompt before dispatching production; other Repo-tier production paths follow Root `Production reservation` directly.
+Merge, staging deploy, and production deploy are three separate stages (`Stage 1 merge -> Stage 2 staging -> Stage 3 production`). When the Workspace or Repo tier defines a production release train and promotion threshold (such as a `release-train` or `deploy-evidence` skill), report all stages with evidence and follow that tier's prompt before dispatching production; other Repo-tier production paths follow Root `Production reservation` directly.
 
 - Only a production change requires owner approval, with the owner present (Root section `Production reservation`). Ask once, then finish the non-production close. Closing in silence is forbidden.
 - Do not wait for the answer to close the issue: close it when the acceptance walk passes: at the Complete definition of the Workspace tier when it defines one, else on staging. Production state is not an issue state. Add no label.

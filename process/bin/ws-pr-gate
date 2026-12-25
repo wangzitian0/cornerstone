@@ -4,6 +4,7 @@ import argparse, json, re, subprocess, sys, time  # noqa: E401
 from pathlib import Path
 from typing import Callable, Optional, Union
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _gate_lib as ws_lib  # noqa: E402
 from _gate_lib import COLOR, CliParser, EXIT, Facts, Reason, Unevaluable, unread  # noqa: E402
