@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # Shared by both installers.
 
-# set_aside <path>: move it into a new folder under ~/.dotfiles-backup, keeping its path
-# relative to HOME. Never over an earlier backup, and never next to where it was, where a
-# client would load it.
+# set_aside <path> [copy]: move it, or copy what it holds, into a new folder under
+# ~/.dotfiles-backup, keeping its path relative to HOME. Never over an earlier backup, and
+# never next to where it was, where a client would load it.
 set_aside() {
   local root="${BACKUP_ROOT:-$HOME/.dotfiles-backup}" stamp n=1 relative
   stamp="$(date +%Y%m%d%H%M%S)"
@@ -13,6 +13,11 @@ set_aside() {
   relative="${1#"$HOME"/}"
   relative="${relative#/}"
   mkdir -p "$root/$stamp.$n/$(dirname "$relative")"
+  if [ "${2:-}" = copy ]; then
+    cp -p "$1" "$root/$stamp.$n/$relative" || return 1
+    echo "kept a copy of $1 as it was before putting it back: $root/$stamp.$n/$relative"
+    return 0
+  fi
   mv "$1" "$root/$stamp.$n/$relative" || return 1
   # shellcheck disable=SC2034  # read by the installer that sources this file
   SET_ASIDE=1
@@ -35,7 +40,7 @@ link() {
 }
 
 # The last one is fish's: Antigravity's installer edits it too.
-start_files=(.zshrc .zshenv .zprofile .bashrc .bash_profile .profile .config/fish/config.fish)
+start_files=(.zshrc .zshenv .zprofile .zlogin .bashrc .bash_profile .bash_login .profile .config/fish/config.fish)
 
 # The permission string of what a path leads to, the same on GNU and BSD.
 # shellcheck disable=SC2012
@@ -70,7 +75,8 @@ link_end() {
 }
 
 # The second half of keep_start_files. First what each path is, then what it holds.
-# A file that was not there before is kept aside, never deleted.
+# A file that was not there before is kept aside, never deleted, and so is a copy of
+# whatever is about to be written over: it may hold an edit of yours.
 restore_start_files() {
   set +e # one file that cannot be restored must not stop the others
   trap '' HUP INT TERM
@@ -97,13 +103,16 @@ restore_start_files() {
     file="$HOME/$name" copy="$1/${name##*/}"
     if [ -e "$copy" ]; then
       cmp -s "$copy" "$file" && [ "$(permissions "$copy")" = "$(permissions "$file")" ] && continue
+      if [ -f "$file" ] && ! cmp -s "$copy" "$file"; then
+        set_aside "$file" copy || { failed=1; continue; }
+      fi
       # Write to the file itself: not every cp writes through a link.
       cp -p "$copy" "$(link_end "$file")" || failed=1
     elif [ -e "$copy.link" ] && [ -e "$copy.absent" ] && [ -f "$file" ]; then
       # The link led nowhere before, so the file it leads to now is new.
       end="$(link_end "$file")"
       # set_aside keeps the path relative to HOME, so it must hold no "..".
-      end="$(cd "$(dirname "$end")" && pwd -P)/$(basename "$end")"
+      end="$(cd -P "$(dirname "$end")" && pwd -P)/$(basename "$end")"
       set_aside "$end" || failed=1
     fi
   done

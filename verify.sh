@@ -43,11 +43,24 @@ clean python3 "$box/home/.local/bin/ws-pr-gate" --help >/dev/null
 clean python3 "$box/home/.local/bin/ws-delivery-status" --help >/dev/null
 echo "PASS: $links links, all inside the folder"
 
-# A vendor installer may edit shell start files, through our link too, and then fail.
+# A vendor installer may edit shell start files, through our link too, and then fail. It may
+# also replace a link with a file, or write through a link that led nowhere.
 echo mine >"$box/home/.profile"
+# The dangling link goes through a linked folder: only a physical cd finds where it leads,
+# and a logical one would move the innocent file away instead.
+mkdir -p "$box/home/sub/dir" && ln -s sub/dir "$box/home/d" && ln -s d/../made "$box/home/.zprofile"
+echo innocent >"$box/home/made"
 # shellcheck disable=SC2016
 if clean bash -c 'set -euo pipefail; . "$1/lib.sh"
-  edit() { : >"$HOME/edit-ran"; echo edited >>"$HOME/.zshrc"; : >"$HOME/.profile"; echo new >"$HOME/.bashrc"; false; }
+  edit() {
+    : >"$HOME/edit-ran"
+    echo edited >>"$HOME/.zshrc"
+    echo changed >"$HOME/.profile"
+    echo new >"$HOME/.bashrc"
+    rm "$HOME/.zshenv"; echo replaced >"$HOME/.zshenv"
+    echo through >"$HOME/.zprofile"
+    false
+  }
   keep_start_files edit' - "$box/copy" >/dev/null 2>&1; then
   fail "a failing installer was not reported"
 fi
@@ -56,6 +69,14 @@ expect .zshrc setup/zsh/zshrc
 cmp -s "$box/copy/setup/zsh/zshrc" "$here/setup/zsh/zshrc" || fail "an installer's edit stayed in the folder"
 [ "$(cat "$box/home/.profile")" = mine ] || fail "a start file of yours was not put back"
 [ ! -e "$box/home/.bashrc" ] || fail "a start file that an installer created stayed"
+expect .zshenv setup/zsh/zshenv
+[ "$(readlink "$box/home/.zprofile")" = d/../made ] || fail "a link that led nowhere was changed"
+[ ! -e "$box/home/.zprofile" ] || fail "a link that led nowhere leads somewhere now"
+[ "$(cat "$box/home/made")" = innocent ] || fail "a file that no start file leads to was moved"
+# Nothing the installer left behind may be gone for good: each is in a backup.
+for line in edited changed new replaced through; do
+  grep -rqx "$line" "$box/home/.dotfiles-backup" || fail "what the installer wrote was not kept: $line"
+done
 echo "PASS: start files are put back after an installer that edits them and fails"
 
 if command -v zsh >/dev/null 2>&1; then
