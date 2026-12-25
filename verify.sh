@@ -37,6 +37,10 @@ for skill in "$box/copy/process/skills"/*/; do
   name="$(basename "$skill")"
   for client in .claude .agents .gemini; do expect "$client/skills/$name" "process/skills/$name"; done
 done
+expect .local/bin/ws-pr-gate process/bin/ws-pr-gate
+expect .local/bin/ws-delivery-status process/bin/ws-delivery-status
+clean python3 "$box/home/.local/bin/ws-pr-gate" --help >/dev/null
+clean python3 "$box/home/.local/bin/ws-delivery-status" --help >/dev/null
 echo "PASS: $links links, all inside the folder"
 
 if command -v zsh >/dev/null 2>&1; then
@@ -50,20 +54,21 @@ if command -v claude >/dev/null 2>&1; then
   # The initialize request lists skills and commands without calling a model.
   out="$(printf '%s\n' '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}' |
     (cd "$box/home" && clean ${limit:+"$limit" 60} claude -p --input-format stream-json --output-format stream-json --verbose) 2>/dev/null || true)"
-  for skill in distill falsify; do
+  for skill_dir in "$box/copy/process/skills"/*/; do
+    skill="$(basename "$skill_dir")"
     grep -q "\"name\":\"$skill\"" <<<"$out" || fail "Claude Code does not list the skill $skill"
   done
-  echo "PASS: Claude Code lists distill and falsify"
+  echo "PASS: Claude Code lists all skills"
 else
   echo "SKIPPED: claude not installed"
 fi
 
 if command -v codex >/dev/null 2>&1; then
   out="$(cd "$box/home" && { clean ${limit:+"$limit" 60} codex debug prompt-input 2>/dev/null || true; })"
-  for word in distill falsify "Working principles"; do
+  for word in distill falsify audit ssot "Working principles"; do
     grep -q "$word" <<<"$out" || fail "Codex does not load: $word"
   done
-  echo "PASS: Codex loads the principles and both skills"
+  echo "PASS: Codex loads the principles and flow skills"
 else
   echo "SKIPPED: codex not installed"
 fi

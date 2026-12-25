@@ -6,8 +6,8 @@ Two parts. Install either one without the other.
 
 | Part | What it gives you | Install |
 |---|---|---|
-| `process/` | Working principles and a few skills for Claude Code, Codex and Antigravity | `bash process/install.sh` |
-| `setup/` | Shell, git and base tools for macOS and Linux | `bash setup/install.sh` |
+| `process/` | Working principles, five-step engineering flow skills, and stateless PR/delivery gates for Claude Code, Codex and Antigravity | `bash process/install.sh` |
+| `setup/` | Shell, git and base tools for macOS and Linux (`--skip-packages` or `--packages-only`) | `bash setup/install.sh` |
 
 Both installers link files into your home directory. A file that is already there is moved into a new folder under `~/.dotfiles-backup/`, keeping its path, never over an earlier backup. That includes your git and ssh config: copy your name and email into `~/.gitconfig.local` and your own hosts into `~/.ssh/config.local`.
 
