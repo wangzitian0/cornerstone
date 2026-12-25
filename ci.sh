@@ -30,6 +30,9 @@ done
 install_both
 clean_clone "after the installers"
 
+# The whole history, with the rules in .gitleaks.toml: this repository is public.
+gitleaks detect --no-banner --redact --source "$here" || fail "the history holds what looks like a secret, or could not be read"
+
 # Everything that setup/Brewfile and setup/apt.txt declare, and the three clients.
 fd=fd
 [ "$(uname -s)" = Darwin ] || fd=fdfind
@@ -54,24 +57,23 @@ fi
 echo "PASS: every listed tool answers in a new zsh login shell"
 
 second="$(install_both 2>&1)" || { echo "$second"; fail "the second run failed"; }
-if grep -E '^(linked |kept your old file:|installing )' <<<"$second"; then fail "the second run changed something"; fi
+if grep -E '^(linked |wrote |copied |kept your old file:|installing )' <<<"$second"; then fail "the second run changed something"; fi
 clean_clone "after the second run"
 echo "PASS: a second run installs and links nothing"
 
-# A vendor installer has appended to ~/.zshrc through the link into this repository.
-# Run that one again now that the links are in place, with --packages-only: that flag must run
-# the installers too.
+# A vendor installer appends to ~/.zshrc. Run one again now that the config is in place, with
+# --packages-only: that flag must run the installers too.
 rm -f "$HOME/.local/bin/agy"
 third="$(bash "$here/setup/install.sh" --packages-only 2>&1)" || { echo "$third"; fail "installing agy again failed"; }
 grep -q '^installing Antigravity CLI' <<<"$third" || fail "--packages-only did not run the agy installer"
 clean_clone "after installing agy again"
-[ "$HOME/.zshrc" -ef "$here/setup/zsh/zshrc" ] || fail "$HOME/.zshrc is no longer the link"
+grep -qF "$here/setup/zsh/zshrc" "$HOME/.zshrc" || fail "$HOME/.zshrc no longer reads the shared one"
 answer "agy --version" >/dev/null || fail "agy does not answer after installing it again"
-echo "PASS: an installer that runs with the links in place leaves the clone clean"
+echo "PASS: an installer that runs after setup leaves the clone clean"
 
 export PATH="$HOME/.local/bin:$PATH"
 report="$(bash "$here/verify.sh")" || { echo "$report"; exit 1; }
 echo "$report"
-# Here both clients and zsh must be present, so a skipped check is a failure.
-if grep -qE 'SKIPPED: (claude|codex|zsh)' <<<"$report"; then echo "FAIL: a check that must run was skipped" >&2; exit 1; fi
+# Here the clients, zsh, op and gitleaks must be present, so a skipped check is a failure.
+if grep -qE 'SKIPPED: (claude|codex|zsh|op|gitleaks)' <<<"$report"; then echo "FAIL: a check that must run was skipped" >&2; exit 1; fi
 uv run "$here/prove.py"

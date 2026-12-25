@@ -3,7 +3,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 box="$(cd "$(mktemp -d)" && pwd -P)"
-trap 'rm -rf "$box"' EXIT
+server=""
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$box"' EXIT
 cp -R "$here" "$box/copy"
 mkdir "$box/home"
 clean() { env -i HOME="$box/home" PATH="$PATH" TERM=dumb "$@"; }
@@ -26,25 +27,112 @@ done < <(find "$box/home" -type l)
 expect() { # expect <path under HOME> <path under the folder>
   [ "$box/home/$1" -ef "$box/copy/$2" ] || fail "$1 under HOME is not linked to $2"
 }
-expect .zshenv setup/zsh/zshenv
-expect .zshrc setup/zsh/zshrc
-expect .gitconfig setup/git/gitconfig
-expect .ssh/config setup/ssh/config
-expect .claude/CLAUDE.md process/PRINCIPLES.md
-expect .codex/AGENTS.md process/PRINCIPLES.md
-expect .gemini/GEMINI.md process/PRINCIPLES.md
+reads() { # reads <path under HOME> <path under the folder>: a file of yours that reads the shared one
+  if [ -L "$box/home/$1" ] || ! grep -qF -- "$box/copy/$2" "$box/home/$1"; then fail "$1 under HOME does not read $2"; fi
+}
+copied() { # copied <path under HOME> <path under the folder>
+  if [ -L "$box/home/$1" ] || ! cmp -s "$box/home/$1" "$box/copy/$2"; then fail "$1 under HOME is not a copy of $2"; fi
+}
+reads .zshenv setup/zsh/zshenv
+reads .zshrc setup/zsh/zshrc
+reads .gitconfig setup/git/gitconfig
+reads .ssh/config setup/ssh/config
+reads .claude/CLAUDE.md process/PRINCIPLES.md
+copied .codex/AGENTS.md process/PRINCIPLES.md
+copied .gemini/GEMINI.md process/PRINCIPLES.md
 for skill in "$box/copy/process/skills"/*/; do
   name="$(basename "$skill")"
   for client in .claude .agents .gemini; do expect "$client/skills/$name" "process/skills/$name"; done
 done
 expect .local/bin/ws-pr-gate process/bin/ws-pr-gate
 expect .local/bin/ws-delivery-status process/bin/ws-delivery-status
+expect .local/bin/with-env setup/bin/with-env
 clean python3 "$box/home/.local/bin/ws-pr-gate" --help >/dev/null
 clean python3 "$box/home/.local/bin/ws-delivery-status" --help >/dev/null
 echo "PASS: $links links, all inside the folder"
 
-# A vendor installer may edit shell start files, through our link too, and then fail. It may
-# also replace a link with a file, or write through a link that led nowhere.
+# What tools write into your own files stays out of the folder, and running the installers
+# again keeps it.
+install_again() {
+  clean bash "$box/copy/setup/install.sh" --skip-packages >/dev/null
+  clean bash "$box/copy/process/install.sh" >/dev/null
+}
+shared=(setup/zsh/zshenv setup/zsh/zshrc setup/git/gitconfig setup/ssh/config process/PRINCIPLES.md)
+unreached() {
+  for f in "${shared[@]}"; do cmp -s "$box/copy/$f" "$here/$f" || fail "$1 reached $f"; done
+}
+echo 'export FROM_A_TOOL=1' >>"$box/home/.zshrc"
+echo 'Host from-a-tool' >>"$box/home/.ssh/config"
+echo 'note from an agent' >>"$box/home/.claude/CLAUDE.md"
+echo 'note from an agent' >>"$box/home/.codex/AGENTS.md"
+if command -v git >/dev/null 2>&1; then clean git config --global user.name "From A Tool"; fi
+if command -v gh >/dev/null 2>&1; then
+  clean GH_TOKEN=unused gh auth setup-git --hostname github.com --force >/dev/null
+fi
+unreached "a tool's write"
+install_again
+grep -qx 'export FROM_A_TOOL=1' "$box/home/.zshrc" || fail "a second install dropped a line of ~/.zshrc"
+grep -qx 'Host from-a-tool' "$box/home/.ssh/config" || fail "a second install dropped a host of ~/.ssh/config"
+grep -qx 'note from an agent' "$box/home/.claude/CLAUDE.md" || fail "a second install dropped a line of CLAUDE.md"
+grep -rqx 'note from an agent' "$box/home/.dotfiles-backup" || fail "the edited Codex file was not kept"
+copied .codex/AGENTS.md process/PRINCIPLES.md
+echo "PASS: what tools write into your files stays out of the folder, and is kept"
+
+# A machine set up by an earlier version holds links where the files are now.
+for pair in .zshrc:setup/zsh/zshrc .zshenv:setup/zsh/zshenv .gitconfig:setup/git/gitconfig \
+  .ssh/config:setup/ssh/config .claude/CLAUDE.md:process/PRINCIPLES.md .codex/AGENTS.md:process/PRINCIPLES.md; do
+  ln -sfn "$box/copy/${pair#*:}" "$box/home/${pair%%:*}"
+done
+install_again
+reads .zshrc setup/zsh/zshrc
+reads .gitconfig setup/git/gitconfig
+reads .claude/CLAUDE.md process/PRINCIPLES.md
+copied .codex/AGENTS.md process/PRINCIPLES.md
+unreached "replacing an earlier link"
+echo "PASS: the links of an earlier version become files"
+
+env_file="$box/home/.config/cornerstone/env"
+cmp -s "$env_file" "$here/.env.example" || fail "the env file is not the example"
+if command -v op >/dev/null 2>&1; then
+  with_env="$box/home/.local/bin/with-env"
+  echo 'PLAIN=hello' >"$env_file"
+  [ "$(clean "$with_env" printenv PLAIN)" = hello ] || fail "with-env did not pass a variable on"
+  # shellcheck disable=SC2016
+  got="$(clean OP_SERVICE_ACCOUNT_TOKEN=unused "$with_env" sh -c 'echo "${OP_SERVICE_ACCOUNT_TOKEN:-none}"')"
+  [ "$got" = none ] || fail "with-env hands the 1Password token to the command"
+  if clean CORNERSTONE_ENV_FILE="$box/none" "$with_env" true 2>/dev/null; then fail "with-env ran without its env file"; fi
+  echo "PASS: with-env gives a command the variables and not the 1Password token"
+else
+  echo "SKIPPED: op not installed"
+fi
+
+if command -v gitleaks >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+  # A history of its own, so that nothing here depends on the clone this was copied from.
+  rm -rf "$box/copy/.git"
+  git -C "$box/copy" init -q
+  commit() { git -C "$box/copy" add -A && git -C "$box/copy" -c user.name=v -c user.email=v@example.invalid commit -qm "$1"; }
+  commit all
+  install_again
+  [ "$(git -C "$box/copy" config core.hooksPath)" = .githooks ] || fail "the installer did not turn on the pre-push check"
+  git init -q --bare "$box/remote.git"
+  push() { clean git -C "$box/copy" push -q "$box/remote.git" HEAD:refs/heads/main >/dev/null 2>&1; }
+  push || fail "a clean history was not pushed"
+  # Put together here, so that this script holds nothing that looks like a secret.
+  filler=abcdEFGH1234ijklMNOP5678qrstUVWX90yz
+  account=eyJzaWduSW5BZGRyZXNzIjoibXkuMXBhc3N3b3JkLmNvbSIsInVzZXJBdXRoIjp7Im1ldGhvZCI6IlNSUC00MDk2In19
+  for fake in "ghp_$filler" "ops_$account" "sk-ant-oat01-$filler$filler" "sk-proj-$filler$filler"; do
+    printf '%s\n' "$fake" >"$box/copy/leak.txt"
+    commit leak
+    if push; then fail "pushed something that looks like a secret: ${fake%%[-_]*}"; fi
+    git -C "$box/copy" reset -q --hard HEAD~1
+  done
+  echo "PASS: the clone refuses to push GitHub, 1Password, Anthropic and OpenAI tokens"
+else
+  echo "SKIPPED: gitleaks not installed"
+fi
+
+# A vendor installer may edit shell start files and then fail. It may also replace a file, or
+# write through a link that led nowhere.
 echo mine >"$box/home/.profile"
 # The dangling link goes through a linked folder: only a physical cd finds where it leads,
 # and a logical one would move the innocent file away instead.
@@ -65,11 +153,11 @@ if clean bash -c 'set -euo pipefail; . "$1/lib.sh"
   fail "a failing installer was not reported"
 fi
 [ -e "$box/home/edit-ran" ] || fail "cannot tell: the stand-in installer did not run"
-expect .zshrc setup/zsh/zshrc
-cmp -s "$box/copy/setup/zsh/zshrc" "$here/setup/zsh/zshrc" || fail "an installer's edit stayed in the folder"
+reads .zshrc setup/zsh/zshrc
+if grep -qx edited "$box/home/.zshrc"; then fail "an installer's edit stayed in ~/.zshrc"; fi
 [ "$(cat "$box/home/.profile")" = mine ] || fail "a start file of yours was not put back"
 [ ! -e "$box/home/.bashrc" ] || fail "a start file that an installer created stayed"
-expect .zshenv setup/zsh/zshenv
+reads .zshenv setup/zsh/zshenv
 [ "$(readlink "$box/home/.zprofile")" = d/../made ] || fail "a link that led nowhere was changed"
 [ ! -e "$box/home/.zprofile" ] || fail "a link that led nowhere leads somewhere now"
 [ "$(cat "$box/home/made")" = innocent ] || fail "a file that no start file leads to was moved"
@@ -95,6 +183,41 @@ if command -v claude >/dev/null 2>&1; then
     grep -q "\"name\":\"$skill\"" <<<"$out" || fail "Claude Code does not list the skill $skill"
   done
   echo "PASS: Claude Code lists all skills"
+
+  # What it would send a model, caught by a server here: no account and no model call.
+  python3 - "$box/request" >"$box/port" <<'PY' &
+import gzip, http.server, sys
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.headers.get("content-encoding") == "gzip":
+            body = gzip.decompress(body)
+        with open(sys.argv[1], "ab") as out:
+            out.write(body)
+        self.do_GET()
+
+    def do_GET(self):
+        self.send_response(400)
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+print(server.server_address[1], flush=True)
+server.serve_forever()
+PY
+  server=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$box/port" ] && break; sleep 1; done
+  (cd "$box/home" && clean ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$box/port")" ANTHROPIC_API_KEY=unused \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ${limit:+"$limit" 90} claude -p hi </dev/null >/dev/null 2>&1) || true
+  heading="$(grep -m1 '^## ' "$box/copy/process/PRINCIPLES.md")"
+  grep -qF -- "$heading" "$box/request" 2>/dev/null || fail "Claude Code does not load the principles"
+  echo "PASS: Claude Code loads the principles"
 else
   echo "SKIPPED: claude not installed"
 fi

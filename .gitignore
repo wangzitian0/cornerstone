@@ -2,3 +2,9 @@ __pycache__/
 *.py[cod]
 .ruff_cache/
 .pytest_cache/
+# Local values. Only the example belongs in the repository.
+.env
+.env.*
+*.env
+!.env.example
+op-token

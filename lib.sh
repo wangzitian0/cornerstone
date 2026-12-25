@@ -39,6 +39,59 @@ link() {
   echo "linked $2"
 }
 
+# write_file <destination> <line>...: move a finished file over the destination. A link there is
+# replaced, never written through.
+write_file() {
+  local destination="$1" tmp
+  shift
+  mkdir -p "$(dirname "$destination")"
+  tmp="$(mktemp "$destination.XXXXXX")"
+  printf '%s\n' "$@" >"$tmp"
+  mv -f "$tmp" "$destination"
+}
+
+# include_file <source> <destination> <line>...: the destination becomes a file of yours that
+# reads the source through these lines, the last of which names it. What a tool writes into it
+# stays in your home directory instead of landing in this repository.
+include_file() {
+  local source="$1" destination="$2"
+  shift 2
+  if [ ! -L "$destination" ]; then
+    if [ "$destination" -ef "$source" ]; then
+      echo "left alone: $destination is $source itself, through a linked folder" >&2
+      return 0
+    fi
+    # Already done: keep it, with whatever has been added since.
+    if [ -f "$destination" ] && grep -qxF -- "${!#}" "$destination"; then return 0; fi
+  fi
+  if [ -e "$destination" ] || [ -L "$destination" ]; then
+    # A link to the source is what an earlier version made. Anything else is yours.
+    if ! { [ -L "$destination" ] && [ "$destination" -ef "$source" ]; }; then set_aside "$destination"; fi
+  fi
+  write_file "$destination" "$@"
+  echo "wrote $destination"
+}
+
+# copy_file <source> <destination>: for a client that cannot read a second file.
+copy_file() {
+  local tmp
+  if [ ! -L "$2" ] && cmp -s "$1" "$2"; then return 0; fi
+  if [ -e "$2" ] || [ -L "$2" ]; then
+    if ! { [ -L "$2" ] && [ "$2" -ef "$1" ]; }; then set_aside "$2"; fi
+  fi
+  mkdir -p "$(dirname "$2")"
+  tmp="$(mktemp "$2.XXXXXX")"
+  cp "$1" "$tmp"
+  mv -f "$tmp" "$2"
+  echo "copied $2"
+}
+
+# shell_quote <text>: as one word of a sh or zsh script.
+shell_quote() {
+  local escaped="'\\''"
+  printf "'%s'" "${1//\'/$escaped}"
+}
+
 # The last one is fish's: Antigravity's installer edits it too.
 start_files=(.zshrc .zshenv .zprofile .zlogin .bashrc .bash_profile .bash_login .profile .config/fish/config.fish)
 
@@ -47,7 +100,7 @@ start_files=(.zshrc .zshenv .zprofile .zlogin .bashrc .bash_profile .bash_login 
 permissions() { ls -ldL "$1" 2>/dev/null | cut -c1-10; }
 
 # keep_start_files <command...>: run it, then put the shell start files back exactly as they
-# were, also when it fails. Vendor installers append to them, through our links too.
+# were, also when it fails. Vendor installers append to them.
 keep_start_files() (
   saved="$(mktemp -d)" || exit 1
   for name in "${start_files[@]}"; do

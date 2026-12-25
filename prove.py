@@ -190,6 +190,89 @@ def check_link_against_model() -> None:
     row("it refuses to move away a folder that holds the source", "run, 1 case", "PASS" if intact else "FAIL")
 
 
+def run_lib(box: pathlib.Path, *call: str) -> bool:
+    return subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", '. "$1"; shift; "$@"', "-", str(HERE / "lib.sh"), *call],
+        capture_output=True,
+        env={"HOME": str(box), "PATH": f"{box / 'bin'}:/usr/bin:/bin"},
+    ).returncode == 0
+
+
+LINE = "source the-shared-file"
+
+
+def check_own_files_against_model() -> None:
+    """include_file and copy_file move your data as link() does, and never write into the source."""
+    for function, wanted in (("include_file", LINE + "\n"), ("copy_file", "ours")):
+        failures = []
+        for first in KINDS:
+            for second in KINDS:
+                with tempfile.TemporaryDirectory() as tmp:
+                    box = sandbox(tmp)
+                    source = box / "source"
+                    source.write_text("ours")
+                    (box / "where").mkdir()
+                    dest = box / "where" / "dest"
+                    call = (function, str(source), str(dest)) + ((LINE,) if function == "include_file" else ())
+                    problems, mine = [], []
+                    for tag, kind in (("first", first), ("second", second)):
+                        put(kind, dest, source, tag)
+                        if kind in ("file", "folder", "foreign-link", "dangling-link"):
+                            mine.append(tag)
+                        before = everything(box)
+                        if not run_lib(box, *call):
+                            problems.append("it failed")
+                        # A link to the source, and the file this wrote before, are not your data.
+                        if gone := before - everything(box) - {LINE + "\n", "source"}:
+                            problems.append(f"gone: {sorted(gone)}")
+                    backup = box / ".dotfiles-backup"
+                    kept = {content(item) for item in walk(backup)} if backup.exists() else set()
+                    if kept != set(mine):
+                        problems.append(f"backups hold {sorted(kept)}, the model says {sorted(mine)}")
+                    if dest.is_symlink() or dest.read_text() != wanted:
+                        problems.append("the destination is not the file it should be")
+                    if source.read_text() != "ours":
+                        problems.append("the source was written into")
+                    if [p.name for p in (box / "where").iterdir()] != ["dest"]:
+                        problems.append("something was left beside the destination")
+                    if problems:
+                        failures.append(f"{first} then {second}: {problems[0]}")
+        row(f"the real {function} behaves as the model, writes no source and loses nothing", f"run, {len(KINDS) ** 2} cases",
+            "PASS" if not failures else f"FAIL: {failures[0]} (+{len(failures) - 1} more)")
+
+    with tempfile.TemporaryDirectory() as tmp:  # lines added to your file since it was written
+        box = sandbox(tmp)
+        source, dest = box / "source", box / "dest"
+        source.write_text("ours")
+        ran = run_lib(box, "include_file", str(source), str(dest), LINE)
+        with dest.open("a") as out:
+            out.write("added by a tool\n")
+        ran = ran and run_lib(box, "include_file", str(source), str(dest), LINE)
+        intact = ran and dest.read_text() == LINE + "\nadded by a tool\n" and not (box / ".dotfiles-backup").exists()
+    row("a file that already reads the source is left alone, with what was added", "run, 1 case", "PASS" if intact else "FAIL")
+
+    with tempfile.TemporaryDirectory() as tmp:  # the destination's folder is a link into the source's
+        box = sandbox(tmp)
+        (box / "src").mkdir()
+        (box / "src" / "config").write_text("ours")
+        (box / "linked").symlink_to(box / "src")
+        ran = run_lib(box, "include_file", str(box / "src" / "config"), str(box / "linked" / "config"), LINE)
+        intact = ran and (box / "src" / "config").read_text() == "ours" and not (box / ".dotfiles-backup").exists()
+    row("a destination that is the source through a linked folder is left alone", "run, 1 case", "PASS" if intact else "FAIL")
+
+    with tempfile.TemporaryDirectory() as tmp:  # a path with quotes, a space and a $ in it
+        box = sandbox(tmp)
+        source = box / "it's a $HOME \"folder\"" / "rc"
+        source.parent.mkdir()
+        source.write_text("echo read\n")
+        script = '. "$1"; printf "source %s\\n" "$(shell_quote "$2")" >"$3"'
+        ran = subprocess.run(["bash", "-euo", "pipefail", "-c", script, "-", str(HERE / "lib.sh"), str(source), str(box / "stub")])
+        got = [subprocess.run([shell, str(box / "stub")], capture_output=True, text=True).stdout
+               for shell in ("bash", "zsh") if shutil.which(shell)]
+    row("shell_quote keeps a path with quotes, spaces and $ one word", f"run, {len(got)} shells",
+        "PASS" if ran.returncode == 0 and got and set(got) == {"read\n"} else f"FAIL: got {got!r}")
+
+
 # ---------------------------------------------------------------- zshrc: _shift_hhmm
 def shell_time(hour, minute, offset, pick=z3.If, div=lambda a, b: a / b, wrap_twice=True):
     """The model of _shift_hhmm. The shell's % truncates toward zero; z3's and Python's do not."""
@@ -265,6 +348,7 @@ def check_clock_against_model() -> None:
 def main() -> int:
     prove_link()
     check_link_against_model()
+    check_own_files_against_model()
     prove_clock()
     check_clock_against_model()
     width = max(len(c) for c, _, _ in ROWS)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Link the principles and skills into Claude Code, Codex and Antigravity CLI.
+# Give Claude Code, Codex and Antigravity CLI the principles and skills.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 claude_home="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -14,9 +14,16 @@ codex_home="${CODEX_HOME:-$HOME/.codex}"
 [ "$codex_home" = "$HOME/.codex" ] ||
   echo "CODEX_HOME is set: the Codex principles go to $codex_home, not ~/.codex"
 
-link "$here/PRINCIPLES.md" "$claude_home/CLAUDE.md"
-link "$here/PRINCIPLES.md" "$codex_home/AGENTS.md"
-link "$here/PRINCIPLES.md" "$HOME/.gemini/GEMINI.md"
+# A client may write into its own rules file, so none of them is a link into this repository.
+principles="$here/PRINCIPLES.md"
+case "$principles" in
+  *[[:space:]]*) copy_file "$principles" "$claude_home/CLAUDE.md" ;; # an import path ends at a space
+  *) include_file "$principles" "$claude_home/CLAUDE.md" "<!-- Shared principles. Lines added here stay on this machine. -->" "@$principles" ;;
+esac
+# Codex cannot import a file and Antigravity's import is unchecked: each gets a copy, which
+# running this script again brings up to date.
+copy_file "$principles" "$codex_home/AGENTS.md"
+copy_file "$principles" "$HOME/.gemini/GEMINI.md"
 
 for skill in "$here"/skills/*/; do
   name="$(basename "$skill")"

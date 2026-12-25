@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# with-env <command> [argument]...: run one command with the variables of your env file.
+#
+# A value that starts with op:// is a 1Password reference: `op run` reads it when the command
+# starts, gives it to that command alone and writes it nowhere. The command does not get the
+# 1Password token. That keeps the token out of its environment, not out of reach of a program
+# that runs as you: what limits an employee is what its accounts may do.
+#
+#   CORNERSTONE_ENV_FILE  another env file than ~/.config/cornerstone/env
+# The token is OP_SERVICE_ACCOUNT_TOKEN, or else the file op-token beside the default env file.
+# With neither, the 1Password app signs you in, where its command line integration is on.
+set -euo pipefail
+if [ "$#" -eq 0 ]; then
+  echo "usage: with-env <command> [argument]..." >&2
+  exit 2
+fi
+config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
+file="${CORNERSTONE_ENV_FILE:-$config/env}"
+[ -f "$file" ] || { echo "with-env: no env file at $file (setup/install.sh writes one)" >&2; exit 1; }
+command -v op >/dev/null 2>&1 || { echo "with-env: the 1Password CLI (op) is not installed" >&2; exit 1; }
+if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -s "$config/op-token" ]; then
+  OP_SERVICE_ACCOUNT_TOKEN="$(<"$config/op-token")"
+  export OP_SERVICE_ACCOUNT_TOKEN
+fi
+# On a terminal, masking would take the terminal away from a program that needs one. Anywhere
+# else the output may be kept as a log, so 1Password hides the secrets in it.
+if [ -t 1 ]; then
+  exec op run --no-masking --env-file="$file" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
+fi
+exec op run --env-file="$file" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"

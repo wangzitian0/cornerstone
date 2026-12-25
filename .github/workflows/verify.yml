@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # ci.sh scans the whole history
       - run: bash ci.sh
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
