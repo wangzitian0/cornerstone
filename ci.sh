@@ -30,8 +30,12 @@ done
 install_both
 clean_clone "after the installers"
 
-# The whole history, with the rules in .gitleaks.toml: this repository is public.
-gitleaks detect --no-banner --redact --source "$here" || fail "the history holds what looks like a secret, or could not be read"
+# Everything the history holds, through the pre-push check itself: this repository is public.
+zeros=0000000000000000000000000000000000000000
+{
+  echo "HEAD $(git -C "$here" rev-parse HEAD) HEAD $zeros"
+  git -C "$here" for-each-ref --format="ref %(objectname) ref $zeros"
+} | (cd "$here" && .githooks/pre-push ci ci) || fail "the history holds what looks like a secret, or could not be read"
 
 # Everything that setup/Brewfile and setup/apt.txt declare, and the three clients.
 fd=fd

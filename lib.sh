@@ -92,6 +92,42 @@ shell_quote() {
   printf "'%s'" "${1//\'/$escaped}"
 }
 
+# guard_clone <repository>: put its pre-push secret check into the clone's own hooks folder,
+# where it stays whichever branch is checked out. Hooks that are already there are left alone.
+guard_clone() {
+  local repo="$1" hooks elsewhere file
+  [[ -e "$repo/.git" ]] && command -v git >/dev/null 2>&1 || return 0
+  hooks="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd)/hooks" || return 0
+  elsewhere="$(git -C "$repo" config --get core.hooksPath || true)"
+  if [[ -n "$elsewhere" && ! "$elsewhere" -ef "$hooks" ]]; then
+    echo "NOTE: pushes from $repo are not checked for secrets: core.hooksPath is $elsewhere"
+    return 0
+  fi
+  if [[ -e "$hooks/pre-push" || -L "$hooks/pre-push" ]] && ! grep -qF "cornerstone pre-push check" "$hooks/pre-push" 2>/dev/null; then
+    echo "NOTE: pushes from $repo are not checked for secrets: it already has a pre-push hook"
+    return 0
+  fi
+  mkdir -p "$hooks"
+  for file in .gitleaks.toml:gitleaks.toml .githooks/pre-push:pre-push; do
+    cp "$repo/${file%:*}" "$hooks/${file#*:}.new"
+    mv -f "$hooks/${file#*:}.new" "$hooks/${file#*:}"
+  done
+  chmod 755 "$hooks/pre-push"
+}
+
+# warn_changes <repository> <path>...: say which shared files differ from what was committed. An
+# earlier version linked them into HOME, so what a tool wrote then is still in them.
+warn_changes() {
+  local repo="$1" changed
+  shift
+  [[ -e "$repo/.git" ]] && command -v git >/dev/null 2>&1 || return 0
+  changed="$(git -C "$repo" status --porcelain -- "$@")" || return 0
+  [[ -n "$changed" ]] || return 0
+  echo "NOTE: shared files in $repo hold changes that are not committed. Move what is yours into"
+  echo "your own files under your home directory, then restore them:"
+  echo "$changed"
+}
+
 # The last one is fish's: Antigravity's installer edits it too.
 start_files=(.zshrc .zshenv .zprofile .zlogin .bashrc .bash_profile .bash_login .profile .config/fish/config.fish)
 

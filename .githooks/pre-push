@@ -1,16 +1,35 @@
 #!/usr/bin/env bash
-# This repository is public: nothing that looks like a secret is pushed from this clone.
-# setup/install.sh points the clone's core.hooksPath here. It knows the usual token formats,
-# not private names.
+# cornerstone pre-push check: this repository is public, so what is about to be pushed is
+# scanned for secrets first. It reads the git objects themselves (every file, commit message
+# and tag message), not diffs, so that no git setting changes what is read. It knows token
+# formats, not private names, and does not look inside compressed files.
+#
+# The installers copy this file and .gitleaks.toml into the clone's own hooks folder, where
+# they stay whichever branch is checked out.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
-command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: gitleaks is not installed, so nothing could be checked" >&2; exit 1; }
-zero='^0+$'
+export GIT_NO_REPLACE_OBJECTS=1
+
+command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: gitleaks is needed to push: bash setup/install.sh" >&2; exit 1; }
+config="$(dirname "$0")/gitleaks.toml"
+[[ -f "$config" ]] || config="$(git rev-parse --show-toplevel)/.gitleaks.toml"
+
+box="$(mktemp -d)"
+trap 'rm -rf "$box"' EXIT
+: >"$box/list"
 while read -r _ local_sha _ remote_sha; do
-  [[ "$local_sha" =~ $zero ]] && continue # deleting a ref sends nothing
-  range="$local_sha --not --remotes"
-  if [[ ! "$remote_sha" =~ $zero ]] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-    range="$remote_sha..$local_sha"
-  fi
-  gitleaks detect --no-banner --redact --source . --log-opts="$range" || exit 1
+  [[ "$local_sha" == *[!0]* ]] || continue # deleting a ref sends nothing
+  # What this remote already has. Another remote having it says nothing about this one.
+  has=("--remotes=$1")
+  if [[ "$remote_sha" == *[!0]* ]] && git cat-file -e "$remote_sha" 2>/dev/null; then has+=("$remote_sha"); fi
+  git rev-list --objects "$local_sha" --not "${has[@]}" >>"$box/list"
 done
+
+mkdir "$box/objects"
+while read -r sha _; do
+  git cat-file -p "$sha" >"$box/objects/$sha"
+done <"$box/list"
+
+gitleaks detect --no-git --no-banner --redact --verbose --config "$config" --source "$box/objects" || {
+  echo "pre-push: refused. Each file named above is a git object; \`git rev-list --objects --all | grep <name>\` shows where it is." >&2
+  exit 1
+}

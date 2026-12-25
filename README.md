@@ -42,7 +42,7 @@ An employee has the same environment as its owner, so give each account only the
 
 ## Pushing to this repository
 
-It is public, so its clone runs [`gitleaks`](.gitleaks.toml) on what it is about to push and refuses what looks like a secret. That knows token formats, not private names. `git push --no-verify` skips it.
+It is public. Both installers put a check into its clone that runs before a push: every file and every commit or tag message about to be sent is scanned by [`gitleaks`](.gitleaks.toml), and a push that holds what looks like a secret is refused. It knows token formats, not private names, and does not look inside compressed files. It is not there if the clone has its own `core.hooksPath` or `pre-push` hook (the installer says so), and `git push --no-verify` skips it.
 
 ## How you know it works
 

@@ -155,6 +155,10 @@ if [ "$packages" = 1 ] && ! have codex && [ -x "$codex_app" ]; then link "$codex
 
 if [ "$packages" = 1 ]; then keep_start_files vendor_installs; fi
 
+# This repository is public: its own clone checks what it pushes.
+repo="$(cd "$here/.." && pwd -P)"
+guard_clone "$repo"
+
 [ "$links" = 1 ] || exit 0
 
 # Tools write into these four (installers, `git config --global`, `gh auth login`), so each is a
@@ -171,11 +175,7 @@ include_file "$here/git/gitconfig" "$HOME/.gitconfig" "$note" "[include]" "	path
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 include_file "$here/ssh/config" "$HOME/.ssh/config" "$note" "Include \"$here/ssh/config\""
 
-# A machine set up by an earlier version wrote through links into the files above.
-if command -v git >/dev/null 2>&1 && changed="$(git -C "$here" status --porcelain -- zsh git ssh 2>/dev/null)" && [ -n "$changed" ]; then
-  echo "These shared files hold changes that are not committed. Move any line of your own into your home directory:"
-  echo "$changed"
-fi
+warn_changes "$repo" setup/zsh setup/git setup/ssh
 
 # with-env and the file of variables it reads, which stays outside the repository.
 link "$here/bin/with-env" "$HOME/.local/bin/with-env"
@@ -187,18 +187,14 @@ if [ ! -e "$env_file" ] && [ ! -L "$env_file" ]; then
   echo "wrote $env_file: put your variables there, with-env reads it"
 fi
 
-# This repository is public: its own clone checks what it pushes. Your other repositories keep their hooks.
-if command -v git >/dev/null 2>&1 && [ -e "$here/../.git" ] && ! git -C "$here/.." config --local --get core.hooksPath >/dev/null; then
-  git -C "$here/.." config core.hooksPath .githooks || echo "could not turn on the pre-push check in $here/.." >&2
-fi
-
 if [ ! -e "$HOME/.gitconfig.local" ]; then
   printf '[user]\n\t# name = \n\t# email = \n' > "$HOME/.gitconfig.local"
   echo "fill in your name and email in $HOME/.gitconfig.local"
 fi
 
 if [ -n "${SET_ASIDE:-}" ]; then
-  echo "Copy your name and email into ~/.gitconfig.local and your own ssh hosts into ~/.ssh/config.local."
+  echo "Copy your own lines back from ~/.dotfiles-backup: name and email into ~/.gitconfig.local,"
+  echo "ssh hosts into ~/.ssh/config.local, shell lines into ~/.zshrc."
 fi
 if [ "$(uname -s)" = Linux ] && command -v zsh >/dev/null 2>&1 && [ "${SHELL:-}" != "$(command -v zsh)" ]; then
   echo "To make zsh the default shell: chsh -s \"$(command -v zsh)\""

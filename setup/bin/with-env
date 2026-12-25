@@ -24,7 +24,7 @@ if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -s "$config/op-token" ]; then
 fi
 # On a terminal, masking would take the terminal away from a program that needs one. Anywhere
 # else the output may be kept as a log, so 1Password hides the secrets in it.
-if [ -t 1 ]; then
+if [ -t 1 ] && [ -t 2 ]; then
   exec op run --no-masking --env-file="$file" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
 fi
 exec op run --env-file="$file" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
