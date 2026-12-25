@@ -9,11 +9,11 @@ Run this before the first edit.
 
 ## 1. Inventory before you build
 
-When a repository maintains a capability index or SSOT manifest, follow the **Key List Protocol**:
+Before writing code for any well-defined module, check existing tools in two orders:
 
-1. **Check the Key List**: Read the repository's capability index (when present) and scan existing shared modules and CLIs.
-2. **Reuse if present**: If an existing component covers the need, reuse it directly. Do not build private alternatives.
-3. **Append when new**: If no entry fits and a new capability is necessary, build the minimal implementation and register the new key in the index in the same PR.
+1. **Check the repository first**: Read the repository's capability index (when present) and scan existing shared modules and CLIs. If an existing component covers the need, reuse it directly and do not build private alternatives.
+2. **Check mature open-source packages and built-in CLI features next**: For any well-defined problem (such as linting, secret scanning or injection, plan or backup encryption, schema validation, or parsing), search for a mature, actively maintained open-source package or native CLI feature and adopt it directly instead of writing a custom implementation.
+3. **Write only the missing glue**: Build custom code only when neither the repository nor a mature package covers the domain-specific logic, keep it minimal, and register any new shared capability in the repository index in the same PR.
 
 ## 2. Read the original intent before you change a mechanism
 

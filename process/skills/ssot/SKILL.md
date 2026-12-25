@@ -12,6 +12,7 @@ Never optimize a step that should not exist.
 
 1. **Delete before you add (Occam's razor & anti-overengineering).**
    Before writing code, state the **5W1H root cause** and why unit, CI, and E2E guards missed it. Reject complexity that masks data or model defects (such as per-case prompt forks, speculative wrappers, or band-aid flags).
+   When custom scripts or helpers re-implement a well-defined commodity module (linters, secret loaders, plan or backup encryption, schema validators), replace them with a mature open-source package or native CLI primitive and delete the hand-rolled code in the same change.
    Verify the core path works before adding guards or wrappers. Delete speculative guards that protect broken or unused paths.
    **Never rationalize a legacy bypass shim as a feature:** When auditing `skipped_*`, `deferred`, `manifest_only`, `waiver`, or magic-number thresholds, never report them as cost-saving optimizations. State the upstream defect they were hiding, fix the upstream producer, enforce fail-closed validation downstream, and delete the bypass in the same change.
    Distinguish dead or pass-through glue from domain ontology and causal fault-to-outcome modeling layers: preserve human-readable causal bridges even when tests stay green without them.

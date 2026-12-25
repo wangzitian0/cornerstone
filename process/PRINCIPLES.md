@@ -32,6 +32,12 @@ Ask what breaks when a part is removed. Read why it was made before you change i
 
 Example: an agent changed a mapping without first asking why it had been kept apart from its content source.
 
+## Check mature packages before you write code
+
+Before writing a well-defined module, check whether a mature open-source package or a built-in CLI feature already does the job. Write custom code only for the glue that no maintained package covers.
+
+Example: an agent wrote more than a thousand lines of custom plan hashing, YAML duplicate-key parsing, and secret-loading loops. OpenTofu's built-in plan encryption, `yamllint` and `actionlint`, and the secret CLI's own `run` command already did all three.
+
 ## Ask a person only before production changes
 
 What production runs or stores changes only with an explicit yes: a deploy, a production secret or data write, a DNS or host change, a release that cannot be recalled. Publishing is such a release. Everything else is yours to finish, and a rule or check that holds other work for a person is a defect.
