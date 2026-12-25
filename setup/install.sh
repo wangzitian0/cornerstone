@@ -107,7 +107,7 @@ install_linux() {
 # Each from its vendor's installer, only when missing. Programs only: signing in comes later.
 vendor_installs() {
   export PATH="$HOME/.local/bin:$PATH" # where they install
-  unset ZDOTDIR                        # so that one that honors it writes a file that is put back
+  unset CLAUDE_CONFIG_DIR CODEX_HOME XDG_CONFIG_HOME XDG_DATA_HOME ZDOTDIR # keep installs and rc edits in real HOME
   # Not in apt.txt: a uv from another source must not be replaced. macOS takes it from brew.
   if ! have uv; then
     echo "installing uv"
@@ -151,7 +151,7 @@ fi
 # On macOS the Codex CLI ships inside the ChatGPT app. Linked before the installers, so that
 # none runs for it.
 codex_app="/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-if [ -x "$codex_app" ]; then link "$codex_app" "$HOME/.local/bin/codex"; fi
+if [ "$packages" = 1 ] && ! have codex && [ -x "$codex_app" ]; then link "$codex_app" "$HOME/.local/bin/codex"; fi
 
 if [ "$packages" = 1 ]; then keep_start_files vendor_installs; fi
 
