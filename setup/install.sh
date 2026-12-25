@@ -132,6 +132,7 @@ vendor_installs() {
   [ -z "$failed" ] || { echo "NOT INSTALLED:$failed, the installer failed. Run this again once the download works." >&2; return 1; }
 }
 
+status=0
 if [ "$packages" = 1 ]; then
   # A machine that already has Homebrew gets its packages from it, also on Linux.
   if [ "$(uname -s)" = Darwin ] || command -v brew >/dev/null 2>&1; then
@@ -141,7 +142,7 @@ if [ "$packages" = 1 ]; then
         [ -x "$prefix/bin/brew" ] && { eval "$("$prefix/bin/brew" shellenv)"; break; }
       done
     fi
-    brew bundle --file="$here/Brewfile"
+    brew bundle --file="$here/Brewfile" || { echo "NOT INSTALLED: part of the Brewfile, see above" >&2; status=1; }
     have op || echo "NOT INSTALLED: op, the Brewfile takes it from a cask that only macOS has" >&2
   elif command -v apt-get >/dev/null 2>&1; then
     install_linux
@@ -149,11 +150,14 @@ if [ "$packages" = 1 ]; then
     echo "Neither Homebrew nor apt-get here: the base packages are taken to be installed already." >&2
   fi
   if [ ! -d "$HOME/.oh-my-zsh" ]; then
-    git clone -q --depth 1 https://github.com/ohmyzsh/ohmyzsh "$HOME/.oh-my-zsh"
+    git clone -q --depth 1 https://github.com/ohmyzsh/ohmyzsh "$HOME/.oh-my-zsh" ||
+      { echo "NOT INSTALLED: oh-my-zsh, the clone failed" >&2; status=1; }
   fi
+  # Not without oh-my-zsh: the plugin folders would make the next run take it for installed.
   for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
     dir="$HOME/.oh-my-zsh/custom/plugins/$plugin"
-    [ -d "$dir" ] || git clone -q --depth 1 "https://github.com/zsh-users/$plugin" "$dir"
+    [ ! -d "$HOME/.oh-my-zsh" ] || [ -d "$dir" ] || git clone -q --depth 1 "https://github.com/zsh-users/$plugin" "$dir" ||
+      { echo "NOT INSTALLED: $plugin, the clone failed" >&2; status=1; }
   done
 fi
 
@@ -162,7 +166,6 @@ fi
 codex_app="/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 if [ "$packages" = 1 ] && ! have codex && [ -x "$codex_app" ]; then link "$codex_app" "$HOME/.local/bin/codex"; fi
 
-status=0
 if [ "$packages" = 1 ]; then keep_start_files vendor_installs || status=1; fi
 
 [ "$links" = 1 ] || exit "$status"
