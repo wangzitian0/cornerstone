@@ -19,6 +19,7 @@ Audit runs **1 to 3 adaptive adversarial rounds** sized to change risk, using pa
 4. **Implausible output is evidence (5W1H & test-layer leakage).** Explain it before you propose anything else. State the **5W1H root cause** with physical evidence (logs, SQL counts, or UI/API payloads, never guesswork) and explain why unit tests, CI, and E2E checks failed to catch it.
 5. **A score must come from executed checks.** Run the command, record the exit code, and cite it. A score without a command is not reported.
 6. **Disclose.** Name the inputs you did not verify, the sample size, the data age, and the oracles you did not use.
+   Ask "Sufficient?" (could an unverified input overturn the conclusion?) and "MECE?" (overlap or orphan?). A troubling answer is a finding.
 7. **Facts block.** At the start of an audit, run a read-only command that prints:
    - Per repository touched by the audit: `HEAD` commit SHA, `origin/main` commit SHA, and dirty status flag.
    - Skill source: the skill bundle root each host loads and its commit (`git -C <root> rev-parse HEAD`).

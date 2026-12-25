@@ -105,30 +105,36 @@ install_linux() {
 }
 
 # Each from its vendor's installer, only when missing. Programs only: signing in comes later.
+# One that fails is named and the others still run: a download that is down must not leave the
+# machine without the rest, or without its config files.
+# shellcheck disable=SC2317 # run through keep_start_files
 vendor_installs() {
+  local failed=""
   export PATH="$HOME/.local/bin:$PATH" # where they install
   unset CLAUDE_CONFIG_DIR CODEX_HOME XDG_CONFIG_HOME XDG_DATA_HOME ZDOTDIR # keep installs and rc edits in real HOME
   # Not in apt.txt: a uv from another source must not be replaced. macOS takes it from brew.
   if ! have uv; then
     echo "installing uv"
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    curl -LsSf https://astral.sh/uv/install.sh | sh || failed="$failed uv"
   fi
   if ! have claude; then
     echo "installing Claude Code"
-    curl -fsSL https://claude.ai/install.sh | bash
+    curl -fsSL https://claude.ai/install.sh | bash || failed="$failed claude"
   fi
   if ! have codex; then
     echo "installing Codex CLI"
-    curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
+    curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh || failed="$failed codex"
   fi
   if ! have agy; then
     echo "installing Antigravity CLI"
-    curl -fsSL https://antigravity.google/cli/install.sh | bash
+    curl -fsSL https://antigravity.google/cli/install.sh | bash || failed="$failed agy"
   fi
+  [ -z "$failed" ] || { echo "NOT INSTALLED:$failed, the installer failed. Run this again once the download works." >&2; return 1; }
 }
 
 if [ "$packages" = 1 ]; then
-  if [ "$(uname -s)" = Darwin ]; then
+  # A machine that already has Homebrew gets its packages from it, also on Linux.
+  if [ "$(uname -s)" = Darwin ] || command -v brew >/dev/null 2>&1; then
     if ! command -v brew >/dev/null 2>&1; then
       /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
       for prefix in /opt/homebrew /usr/local; do
@@ -136,8 +142,11 @@ if [ "$packages" = 1 ]; then
       done
     fi
     brew bundle --file="$here/Brewfile"
-  else
+    have op || echo "NOT INSTALLED: op, the Brewfile takes it from a cask that only macOS has" >&2
+  elif command -v apt-get >/dev/null 2>&1; then
     install_linux
+  else
+    echo "Neither Homebrew nor apt-get here: the base packages are taken to be installed already." >&2
   fi
   if [ ! -d "$HOME/.oh-my-zsh" ]; then
     git clone -q --depth 1 https://github.com/ohmyzsh/ohmyzsh "$HOME/.oh-my-zsh"
@@ -153,9 +162,10 @@ fi
 codex_app="/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 if [ "$packages" = 1 ] && ! have codex && [ -x "$codex_app" ]; then link "$codex_app" "$HOME/.local/bin/codex"; fi
 
-if [ "$packages" = 1 ]; then keep_start_files vendor_installs; fi
+status=0
+if [ "$packages" = 1 ]; then keep_start_files vendor_installs || status=1; fi
 
-[ "$links" = 1 ] || exit 0
+[ "$links" = 1 ] || exit "$status"
 
 # Tools write into these four (installers, `git config --global`, `gh auth login`), so each is a
 # file of its own that reads the shared one, never a link into this repository.
@@ -195,3 +205,4 @@ fi
 if [ "$(uname -s)" = Linux ] && command -v zsh >/dev/null 2>&1 && [ "${SHELL:-}" != "$(command -v zsh)" ]; then
   echo "To make zsh the default shell: chsh -s \"$(command -v zsh)\""
 fi
+exit "$status"

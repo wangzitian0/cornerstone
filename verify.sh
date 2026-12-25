@@ -60,6 +60,19 @@ if command -v ssh >/dev/null 2>&1; then
 fi
 echo "PASS: git and ssh read the shared config through your files"
 
+# A vendor download that is down must not leave a new machine without its config files.
+mkdir -p "$box/offline" "$box/new/.oh-my-zsh/custom/plugins/zsh-autosuggestions" "$box/new/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
+printf '#!/bin/sh\nexit 0\n' >"$box/offline/brew"
+printf '#!/bin/sh\nexit 22\n' >"$box/offline/curl"
+chmod +x "$box/offline/brew" "$box/offline/curl"
+code=0
+out="$(env -i HOME="$box/new" PATH="$box/offline:/usr/bin:/bin" TERM=dumb bash "$box/copy/setup/install.sh" 2>&1)" || code=$?
+if [ "$code" = 1 ] && grep -q '^NOT INSTALLED:.* claude codex agy' <<<"$out" && [ -e "$box/new/.zshrc" ] && [ -e "$box/new/.gitconfig" ]; then
+  echo "PASS: with every vendor download down, the config files are still written and the run fails"
+else
+  echo "$out"; fail "vendor downloads down: exit $code, or the config files are missing"
+fi
+
 # What tools write into your own files stays out of the folder, and running the installers
 # again keeps it.
 install_again() {
