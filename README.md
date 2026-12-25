@@ -25,7 +25,7 @@ A client is installed by its vendor's installer, only when it is missing. Those 
 with-env claude
 ```
 
-A value is written as it is, or as a 1Password reference (`op://<vault id>/<item id>/<field>`) that is read when the command starts and saved nowhere. The command does not get the 1Password token.
+A value is written as it is, or as a 1Password reference (`op://<vault id>/<item id>/<field>`) that is read when the command starts and saved nowhere. The command does not get the 1Password token. The file is read by the 1Password CLI, which the installer installs; values written as they are need no 1Password account. Put a value that holds a `$` or a `#` in single quotes, or it is cut short without a message.
 
 The token is `OP_SERVICE_ACCOUNT_TOKEN`, or the file `~/.config/cornerstone/op-token` (`chmod 600`); where the 1Password app's command line integration is on, you need neither. Keeping the token out of a command's environment does not put it out of reach of a program that runs as you: what limits an employee is what its accounts may do.
 

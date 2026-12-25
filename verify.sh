@@ -95,8 +95,11 @@ env_file="$box/home/.config/cornerstone/env"
 cmp -s "$env_file" "$here/.env.example" || fail "the env file is not the example"
 if command -v op >/dev/null 2>&1; then
   with_env="$box/home/.local/bin/with-env"
-  echo 'PLAIN=hello' >"$env_file"
+  # shellcheck disable=SC2016
+  printf '%s\n' 'PLAIN=hello' "QUOTED='"'a$b#c'"'" >"$env_file"
   [ "$(clean "$with_env" printenv PLAIN)" = hello ] || fail "with-env did not pass a variable on"
+  # shellcheck disable=SC2016
+  [ "$(clean "$with_env" printenv QUOTED)" = 'a$b#c' ] || fail "with-env changed a value in single quotes"
   # shellcheck disable=SC2016
   got="$(clean OP_SERVICE_ACCOUNT_TOKEN=unused "$with_env" sh -c 'echo "${OP_SERVICE_ACCOUNT_TOKEN:-none}"')"
   [ "$got" = none ] || fail "with-env hands the 1Password token to the command"
