@@ -5,6 +5,10 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 packages=1
 links=1
+if [ "$#" -gt 1 ]; then
+  echo "usage: install.sh [--skip-packages|--packages-only]" >&2
+  exit 2
+fi
 case "${1:-}" in
   "") ;;
   --skip-packages) packages=0 ;;
