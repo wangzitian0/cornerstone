@@ -95,9 +95,16 @@ shell_quote() {
 # guard_clone <repository>: put its pre-push secret check into the clone's own hooks folder,
 # where it stays whichever branch is checked out. Hooks that are already there are left alone.
 guard_clone() {
-  local repo="$1" hooks elsewhere file
+  local repo="$1" common hooks elsewhere file
   [[ -e "$repo/.git" ]] && command -v git >/dev/null 2>&1 || return 0
-  hooks="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd)/hooks" || return 0
+  # An employee may install from a clone that is not its own: git refuses it, or it is read-only.
+  common="$(git -C "$repo" rev-parse --git-common-dir 2>/dev/null)" || common=""
+  case "$common" in "" | /*) ;; *) common="$repo/$common" ;; esac
+  if [[ -z "$common" || ! -w "$common" || (-e "$common/hooks" && ! -w "$common/hooks") ]]; then
+    echo "NOTE: pushes from $repo are not checked for secrets: this user cannot set up its hooks"
+    return 0
+  fi
+  hooks="$common/hooks"
   elsewhere="$(git -C "$repo" config --get core.hooksPath || true)"
   if [[ -n "$elsewhere" && ! "$elsewhere" -ef "$hooks" ]]; then
     echo "NOTE: pushes from $repo are not checked for secrets: core.hooksPath is $elsewhere"
@@ -121,7 +128,7 @@ warn_changes() {
   local repo="$1" changed
   shift
   [[ -e "$repo/.git" ]] && command -v git >/dev/null 2>&1 || return 0
-  changed="$(git -C "$repo" status --porcelain -- "$@")" || return 0
+  changed="$(git -C "$repo" status --porcelain -- "$@" 2>/dev/null)" || return 0
   [[ -n "$changed" ]] || return 0
   echo "NOTE: shared files in $repo hold changes that are not committed. Move what is yours into"
   echo "your own files under your home directory, then restore them:"
