@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""ws-delivery-status: physical delivery state of a repository and reality-probe execution."""
+import argparse, json, re, sys  # noqa: E401
+from datetime import datetime
+from pathlib import Path
+from typing import NamedTuple, Optional
+
+BIN = Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN))
+import _gate_lib as ws_lib  # noqa: E402
+from _gate_lib import COLOR, CliParser, EXIT, Facts, Reason, Unevaluable, unread  # noqa: E402
+TIMEOUT, STALE_WAITING_SECONDS = 60, 4 * 3600
+PR_FIELDS = "number,title,url,state,mergedAt,headRefName,headRefOid,baseRefName"
+IGNORABLE_UNTRACKED = (("name", ".DS_Store"), ("name", "Thumbs.db"), ("name", "desktop.ini"), ("suffix", ".pyc"), ("suffix", ".swp"), ("suffix", "~"), ("dir", "__pycache__"), ("dir", ".pytest_cache"), ("prefix", ".agents/runs/"))
+
+class ProbeResult(NamedTuple):
+    ok: bool
+    reason: str
+    sample: str
+
+MASKING = ((r"\|\|\s*(?:true|false|:|exit\s+0|echo\b|printf\b)", "failure masking with || true/echo/exit 0"),)
+MUTATING = (
+    (r"\b(?:DROP|TRUNCATE)\s+(?:TABLE|DATABASE|SCHEMA)\b", "database drop/truncate"),
+    (r"\bDELETE\s+FROM\b", "database deletion"),
+    (r"\brm\s+-(?:[a-zA-Z]*r[a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*r)\b", "forceful recursive file deletion (rm -rf)"),
+    (r"\b(?:kubectl\s+delete|terraform\s+apply)\b", "infrastructure mutation (kubectl delete / terraform apply)"),
+    (r"\b(?:git\s+push)\b", "remote repository mutation (git push)"),
+    (r"\b(?:curl|wget)\b.*(?:-X\s*(?:POST|PUT|DELETE|PATCH)|--request\s*(?:POST|PUT|DELETE|PATCH))\b", "mutating HTTP request"),
+)
+NOOP = re.compile(r"^\s*(?:true|:|false)\s*;?\s*$")
+
+
+def refusal(cmd: str) -> Optional[str]:
+    if NOOP.match(cmd):
+        return "No-op shell command does not inspect physical reality"
+    if why := next((w for pat, w in MASKING if re.search(pat, cmd, re.I)), None):
+        return f"Failure-masking pattern detected in reality probe: {why}. Reality probes must allow failures to propagate cleanly."
+    if why := next((w for pat, w in MUTATING if re.search(pat, cmd, re.I)), None):
+        return f"Mutating or destructive command detected in reality probe: {why}. Reality probes must be strictly read-only."
+    return None
+
+
+def reality_probe(cmd: str, timeout: float = TIMEOUT) -> ProbeResult:
+    if not (cmd := (cmd or "").strip()): return ProbeResult(False, "Reality probe command is empty", "")
+    if why := refusal(cmd): return ProbeResult(False, why, "")
+    try: done = ws_lib.run(["/bin/bash", "-c", "set -euo pipefail;\n" + cmd], timeout=timeout)
+    except OSError as exc: return ProbeResult(False, f"Failed to execute reality probe: {exc}", "")
+    combined, stdout = done.out + ("\n" + done.err if done.err else ""), done.out.strip()
+    if done.code == ws_lib.TIMEOUT_CODE and "timed out after" in done.err: return ProbeResult(False, f"Reality probe timed out after {timeout:g}s", "")
+    if "\ufffd" in done.out + done.err: return ProbeResult(False, "Failed to execute reality probe: the output is not valid UTF-8", "")
+    if done.code: return ProbeResult(False, f"Probe command exited with code {done.code}: {(done.err.strip() or stdout or f'exit code {done.code}')[:200]}", combined)
+    return ProbeResult(True, "Probe exited 0", combined.strip() or "(exit 0, 0 bytes stdout)")
+
+def is_junk_path(path: str) -> bool:
+    norm = path.replace("\\", "/")
+    parts = norm.rstrip("/").split("/")
+    return any((k == "name" and parts[-1] == v) or (k == "suffix" and parts[-1].endswith(v)) or (k == "dir" and v in parts) or (k == "prefix" and (norm + "/").startswith(v)) for k, v in IGNORABLE_UNTRACKED)
+
+def parse_porcelain_v2(raw: str) -> list:
+    try: return ws_lib.porcelain_v2_z(raw)
+    except ValueError as exc: raise Unevaluable(str(exc)) from exc
+
+def classify_status(entries: list, root: Path) -> dict:
+    real, junk, pointers = [], [], []
+    for e in entries:
+        sub = e["sub"]
+        if e["type"] == "ignored": continue
+        if e["type"] == "untracked" and is_junk_path(e["path"]): junk.append(e["path"])
+        elif e["type"] == "changed" and sub.startswith("S") and len(sub) == 4 and e["xy"][0] == "." and sub[2] == "." and (sub[1] == "C" or sub[3] == "U"):
+            head = ws_lib.run(["git", "-C", root / e["path"], "rev-parse", "HEAD"], timeout=TIMEOUT)
+            pointers.append({"path": e["path"], "old": e["head_sha"], "new": head.out.strip() if head.code == 0 else "?", "untracked_inside": sub[3] == "U"})
+        else: real.append(e["path"])
+    return {"is_clean": not real, "real_changes": real, "junk_files": junk, "submodule_pointers": pointers}
+
+def gather_status(args: argparse.Namespace) -> Facts:
+    f = Facts(root_dir=None, branch=None, head_sha="", is_clean=False, real_changes=[], junk_files=[], submodule_pointers=[], is_main_ancestor=None, _pr=None, _merged=False, _probe=None, _assert=args.assert_complete or bool(args.reality_probe), _probe_cmd=args.reality_probe or None, _unread=None)
+    try:
+        f.root_dir = ws_lib.git(Path.cwd(), "rev-parse", "--show-toplevel", timeout=TIMEOUT)
+        root = Path(f.root_dir)
+        f.branch = ws_lib.git(root, "branch", "--show-current", timeout=TIMEOUT)
+        f.head_sha = ws_lib.git(root, "rev-parse", getattr(args, "head", None) or "HEAD", timeout=TIMEOUT)
+        f.update(classify_status(parse_porcelain_v2(ws_lib.git(root, "-c", "status.showStash=false", "status", "--porcelain=v2", "-z", "--untracked-files=all", timeout=TIMEOUT)), root))
+        if f.is_clean:
+            ws_lib.git(root, "fetch", "origin", args.base, timeout=TIMEOUT)
+            if getattr(args, "pr", None):
+                pv = ws_lib.gh_json(["pr", "view", str(args.pr), "--json", PR_FIELDS], cwd=root, timeout=TIMEOUT)
+                f._pr = pv if isinstance(pv, dict) and pv.get("state") in ("OPEN", "MERGED", "CLOSED") else None
+                if f._pr and not getattr(args, "head", None) and isinstance(f._pr.get("headRefOid"), str): f.head_sha = f._pr["headRefOid"]
+            anc = ws_lib.run(["git", "-C", root, "merge-base", "--is-ancestor", f.head_sha, f"origin/{args.base}"], timeout=TIMEOUT)
+            if anc.code not in (0, 1) and not (f._pr and f._pr.get("state") == "MERGED"): raise Unevaluable(f"git merge-base exited {anc.code}: {anc.err.strip()[:300]}")
+            f.is_main_ancestor = anc.code == 0
+            if not f.is_main_ancestor and f.branch and not getattr(args, "pr", None) and not getattr(args, "head", None):
+                prs = ws_lib.gh_json(["pr", "list", "--head", f.branch, "--state", "all", "--limit", "1", "--json", PR_FIELDS], cwd=root, timeout=TIMEOUT)
+                f._pr = prs[0] if prs and prs[0].get("state") in ("OPEN", "MERGED", "CLOSED") else None
+            pr = f._pr or {}
+            f._merged = pr.get("state") != "CLOSED" and bool(f.is_main_ancestor or (pr.get("state") == "MERGED" and pr.get("headRefOid") == f.head_sha))
+            if f._merged and f._assert and f._probe_cmd: f._probe = reality_probe(f._probe_cmd)
+    except Exception as exc: f._unread = unread(exc, kind=None)
+    return f
+
+def waiting_runs(root: str, now: Optional[datetime] = None) -> dict:
+    now, runs = now or ws_lib.now_utc(), []
+    for st in ("waiting", "pending"):
+        try:
+            for r in ws_lib.gh_json(["run", "list", "--status", st, "--limit", "50", "--json", "databaseId,workflowName,headSha,createdAt,event,url"], cwd=root, timeout=TIMEOUT):
+                age = int((now - datetime.fromisoformat(str(r.get("createdAt", "")).replace("Z", "+00:00"))).total_seconds())
+                runs.append({**r, "status": st, "age_seconds": age, "stale": st == "waiting" and age > STALE_WAITING_SECONDS})
+        except Exception as exc: return {"runs": runs, "error": f"gh run list --status {st}: {exc}"}
+    return {"runs": runs, "error": None}
+
+PROBE_KINDS = ("blocked_reality_probe_required", "blocked_reality_probe_failed", "reality_verified_complete")
+STATUS_RULES: tuple = (
+    (lambda f: Reason("act", "blocked_uncommitted_changes", "Uncommitted changes present in working tree. Commit or stash before delivery.") if not f.is_clean else None, "DRAFT"),
+    (lambda f: Reason("act", "blocked_pr_closed", f"PR #{(f._pr or {}).get('number')} is closed and not merged. A closed PR never counts as delivered; open a new PR and merge it.") if (f._pr or {}).get("state") == "CLOSED" else None, "LOCAL_VERIFIED"),
+    (lambda f: Reason("act", "blocked_commits_after_merged_pr", f"PR #{(f._pr or {}).get('number')} merged head {str((f._pr or {}).get('headRefOid'))[:8]}, but HEAD is {f.head_sha[:8]}. The commits after the merged head are not on main. Run 'auto' to open a new PR.") if not f._merged and (f._pr or {}).get("state") == "MERGED" else None, "LOCAL_VERIFIED"),
+    (lambda f: Reason("act", "blocked_reality_probe_required", "--assert-complete requires --reality-probe '<cmd>' to verify physical real-world execution.") if f._merged and f._assert and not f._probe_cmd else None, "CODE_LANDED_STAGE1"),
+    (lambda f: Reason("act", "blocked_reality_probe_failed", f"Business Reality Probe failed: {f._probe.reason}") if f._probe and not f._probe.ok else None, "CODE_LANDED_STAGE1"),
+    (lambda f: Reason("pass", "reality_verified_complete", "Commit is merged on main and Business Reality Probe verified real-world execution.") if f._probe and f._probe.ok else None, "VERIFIED_COMPLETE"),
+    (lambda f: Reason("pass", "stage1_merged_requires_reality_proof", f"{'PR #' + str((f._pr or {}).get('number')) + ' is merged on GitHub at HEAD. ' if not f.is_main_ancestor else ''}Commit is merged on main (Stage 1 Code Landing). Declaring task complete is PROHIBITED until a Business Reality Probe runs with --assert-complete --reality-probe '<cmd>'.") if f._merged else None, "CODE_LANDED_STAGE1"),
+    (lambda f: Reason("act", "blocked_head_not_pr_head", f"PR #{(f._pr or {}).get('number')} head is {(f._pr or {})['headRefOid'][:8]}, but HEAD is {f.head_sha[:8]}. Push or pull the branch.") if (f._pr or {}).get("state") == "OPEN" and (f._pr or {}).get("headRefOid") and (f._pr or {})["headRefOid"] != f.head_sha else None, "LOCAL_VERIFIED"),
+    (lambda f: Reason("wait", "blocked_must_report_in_review", f"PR #{(f._pr or {}).get('number')} is open ({(f._pr or {}).get('url')}). Report state strictly as 'In review'; do not claim complete.") if (f._pr or {}).get("state") == "OPEN" else None, "IN_REVIEW"),
+    (lambda f: Reason("act", "blocked_must_run_auto", f"Branch '{f.branch}' ({f.head_sha[:8]}) is not merged to main. Run 'auto' to open PR and merge, or report 'Suspend'."), "LOCAL_VERIFIED"),
+)
+
+def evaluate(f: Facts, rules: tuple = STATUS_RULES) -> dict:
+    if not f._unread:
+        try: reason, rule_state = next((r, s) for rule, s in rules if (r := rule(f)))
+        except Exception as exc: f._unread = unread(exc)
+    if f._unread:
+        rule_state, reason, reasons = "UNKNOWN", Reason("unevaluable", "unevaluable", f"Could not evaluate the delivery state: {f._unread.detail}"), [f._unread]
+    else: reasons = [] if reason.verdict == "pass" else [reason]
+    pr, merged = f._pr or {}, rule_state in ("CODE_LANDED_STAGE1", "VERIFIED_COMPLETE")
+    res = {"state": rule_state, "verdict": reason.kind.upper(), "completion_permitted": rule_state == "VERIFIED_COMPLETE", "exit_code": EXIT[reason.verdict], "message": reason.detail, "pr_number": pr.get("number"), "pr_url": pr.get("url"), "pr_state": pr.get("state") or ("MERGED" if merged else None), "outcome": reason.verdict, "kind": reason.kind, "reasons": [{"verdict": r.verdict, "kind": r.kind, "detail": r.detail} for r in reasons]}
+    if reason.kind in PROBE_KINDS:
+        probe = f._probe or ProbeResult(False, "Reality probe command not provided", "")
+        res.update(reality_probe=f._probe_cmd, reality_probe_success=probe.ok, reality_probe_reason=probe.reason, reality_probe_sample=probe.sample[:500] or None)
+    return res
+
+def print_report(f: Facts, res: dict, waiting: dict) -> None:
+    c = COLOR
+    sc = {"VERIFIED_COMPLETE": c["green"], "CODE_LANDED_STAGE1": c["green"], "IN_REVIEW": c["yellow"], "LOCAL_VERIFIED": c["red"], "DRAFT": c["red"]}.get(res["state"], c["cyan"])
+    line = f"{c['bold']}{'=' * 70}{c['off']}"
+    rows = [("Root dir", f.root_dir), ("Branch", f"{c['cyan']}{f.branch or '(detached)'}{c['off']}"), ("Head SHA", (f.head_sha or "?")[:10]), ("Working tree", f"{c['green'] + 'CLEAN' if f.is_clean else c['red'] + 'DIRTY'}{c['off']}"), *[("Change", f"{c['red']}{p}{c['off']}") for p in f.real_changes[:20]]]
+    if f.junk_files: rows.append(("System junk", f"{c['yellow']}{', '.join(f.junk_files)} (non-blocking; add to .gitignore){c['off']}"))
+    if res["exit_code"] != EXIT["unevaluable"]:
+        rows += [("Submodule", f"{c['yellow']}{p['path']} pointer {p['old'][:10]} -> {p['new'][:10]} (not a change of this branch; non-blocking){c['off']}") for p in f.submodule_pointers]
+    rows.append(("Main ancestor", f"{c['green']}YES{c['off']}" if f.is_main_ancestor else (f"{c['green']}n/a (squash merge, PR merged){c['off']}" if res.get("pr_state") == "MERGED" and f._merged else f"{c['yellow']}NO{c['off']}")))
+    if res["pr_number"]:
+        rows.append(("PR", f"#{res['pr_number']} ({res['pr_state']}) - {res['pr_url']}"))
+    rows += [("Physical state", f"{sc}{c['bold']}{res['state']}{c['off']}")]
+    if res.get("reality_probe"):
+        ok = res["reality_probe_success"]
+        rows += [("Reality probe", res["reality_probe"]), ("Probe status", f"{c['green'] if ok else c['red']}{'PASSED' if ok else 'FAILED'}{c['off']}"), ("Probe reason", res["reality_probe_reason"])]
+        if sample := (res.get("reality_probe_sample") or "").strip(): rows.append(("Probe sample", f"{c['dim']}{sample.splitlines()[0][:100]}{c['off']}"))
+    rows += [("Verdict", f"{sc}{res['verdict']}{c['off']}"), ("Detail", res["message"])]
+    print(f"\n{line}\n{c['bold']}  PHYSICAL DELIVERY STATE CHECK{c['off']}\n{line}")
+    for lbl, val in rows: print(f"  • {lbl + ':':<16}{val}")
+    print(f"{line}\n")
+    if waiting["error"]: print(f"{c['dim']}Waiting runs: not listed ({waiting['error']}){c['off']}\n")
+    elif any(r["stale"] for r in waiting["runs"]):
+        print(f"{c['bold']}WAITING WORKFLOW RUNS (information only; the exit code ignores them){c['off']}")
+        for r in waiting["runs"]:
+            age, mark = r["age_seconds"], (f"{c['red']}STALE >4h{c['off']}" if r["stale"] else r["status"])
+            print(f"  • [{mark}] {r.get('workflowName')} run {r.get('databaseId')} age {age // 3600}h{age % 3600 // 60:02d}m head {str(r.get('headSha'))[:10]} ({r.get('event')})")
+        print("  Advice: cancel the stale push run before you ask the owner to approve, so that the newest run shows the approval.\n")
+
+def main(argv: Optional[list] = None) -> None:
+    ap = CliParser(description="Verify physical delivery state before declaring complete.")
+    for flag, h in (("--json", "Output state as JSON"), ("--assert-complete", "Assert task completion (requires --reality-probe)")):
+        ap.add_argument(flag, action="store_true", help=h)
+    ap.add_argument("--base", default="main")
+    ap.add_argument("--pr", type=int, default=None)
+    ap.add_argument("--head", default=None)
+    ap.add_argument("--reality-probe", default=None)
+    args = ap.parse_args(argv)
+    if args.base.startswith("origin/"): ap.error(f"--base takes a branch name, not a remote ref: got '{args.base}'; use --base {args.base.removeprefix('origin/')}")
+    facts = gather_status(args)
+    res = evaluate(facts)
+    waiting = waiting_runs(facts.root_dir) if facts.root_dir else {"runs": [], "error": None}
+    print(json.dumps({**facts.public(), "waiting_runs": waiting["runs"], "waiting_runs_error": waiting["error"], **res}, indent=2)) if args.json else print_report(facts, res, waiting)
+    sys.exit(res["exit_code"])
+
+if __name__ == "__main__": main()

@@ -24,3 +24,12 @@ for skill in "$here"/skills/*/; do
   link "${skill%/}" "$HOME/.agents/skills/$name" # Codex
   link "${skill%/}" "$HOME/.gemini/skills/$name" # Antigravity CLI
 done
+
+if [ -d "$here/bin" ]; then
+  for tool in "$here"/bin/*; do
+    [ -f "$tool" ] || continue
+    name="$(basename "$tool")"
+    case "$name" in _*|*.py|*.md) continue ;; esac
+    link "$tool" "$HOME/.local/bin/$name"
+  done
+fi

@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Base tools, shell and git for macOS and Linux (apt). --skip-packages only links the config files.
+# Base tools, shell and git for macOS and Linux (apt).
+# --skip-packages links only the config files; --packages-only installs only packages/shell/tools.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 packages=1
+links=1
 case "${1:-}" in
   "") ;;
   --skip-packages) packages=0 ;;
-  *) echo "usage: install.sh [--skip-packages]" >&2; exit 2 ;;
+  --packages-only) links=0 ;;
+  *) echo "usage: install.sh [--skip-packages|--packages-only]" >&2; exit 2 ;;
 esac
 
 # shellcheck source=SCRIPTDIR/../lib.sh
@@ -38,6 +41,8 @@ if [ "$packages" = 1 ]; then
     [ -d "$dir" ] || git clone -q --depth 1 "https://github.com/zsh-users/$plugin" "$dir"
   done
 fi
+
+[ "$links" = 1 ] || exit 0
 
 link "$here/zsh/zshenv" "$HOME/.zshenv"
 link "$here/zsh/zshrc" "$HOME/.zshrc"

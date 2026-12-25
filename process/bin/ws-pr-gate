@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""ws-pr-gate: stateless GitHub PR merge gate & review thread resolver."""
+import argparse, json, re, subprocess, sys, time  # noqa: E401
+from pathlib import Path
+from typing import Callable, Optional, Union
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _gate_lib as ws_lib  # noqa: E402
+from _gate_lib import COLOR, CliParser, EXIT, Facts, Reason, Unevaluable, unread  # noqa: E402
+
+CMD_TIMEOUT, MAX_BEHIND_AGE, REVIEW_BLOCK_SCORE = 120, 86400, 1.0
+CHECK_CLASS = {
+    "conclusion": {"SUCCESS": "pass", **dict.fromkeys(("SKIPPED", "NEUTRAL"), "skip"), **dict.fromkeys(("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"), "fail")},
+    "status": dict.fromkeys(("QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED"), "pending"),
+    "state": {"SUCCESS": "pass", "FAILURE": "fail", "ERROR": "fail", "PENDING": "pending", "EXPECTED": "pending"},
+}
+READY_MERGE_STATES = {"CLEAN", "HAS_HOOKS", "BEHIND"}
+PR_FIELDS = "number,title,url,state,headRefName,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,statusCheckRollup,author"
+SEVERITY_TAG = re.compile(r"\bseverity:\s*(high|middle|medium|low)\b", re.I)
+SEVERITY_WEIGHTS = {"high": ("High", 1.0), "middle": ("Medium", 0.5), "medium": ("Medium", 0.5), "low": ("Low", 0.25)}
+S_IDENTITY, S_REBASE, S_HEAD, S_CHECKS, S_REVIEWS, S_MERGE = range(1, 7)
+THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) { reviewThreads(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id isResolved isOutdated path line comments(first: 10) { nodes { id body author { login } createdAt } } }
+  } } } }"""
+
+Rule = Callable[[Facts], Union[Reason, list, None]]
+out = lambda *cmd, cwd=None: ws_lib.run(cmd, cwd=cwd, timeout=CMD_TIMEOUT, check=True).out.strip()  # noqa: E731
+
+def fetch_review_threads(repo: str, pr_number: int) -> list:
+    owner, name = repo.split("/", 1)
+    threads, after = [], None
+    while True:
+        cmd = ["api", "graphql", "-f", f"query={THREADS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"pr={pr_number}", *(["-f", f"after={after}"] if after else [])]
+        try:
+            page = ws_lib.gh_json(cmd, timeout=CMD_TIMEOUT)["data"]["repository"]["pullRequest"]["reviewThreads"]
+            nodes, info = page["nodes"], page["pageInfo"]
+        except (subprocess.CalledProcessError, OSError) as exc: raise Unevaluable(f"review threads could not be read: {unread(exc).detail}", "review-threads-unread") from exc
+        except (ValueError, KeyError, TypeError) as exc: raise Unevaluable(f"review threads response has no thread list: {exc!r}", "review-threads-unread") from exc
+        threads += nodes
+        if not info.get("hasNextPage"): return threads
+        after = info.get("endCursor")
+
+def thread_severity(thread: dict) -> tuple:
+    for c in thread.get("comments", {}).get("nodes", [])[:1]:
+        if m := SEVERITY_TAG.search(c.get("body") or ""): return SEVERITY_WEIGHTS[m.group(1).lower()]
+    return "Medium (default)", 0.5
+
+def is_copilot_comment(c: dict) -> bool:
+    author = (c.get("author") or {}).get("login", "").lower()
+    return "copilot" in author or "github-actions" in author
+
+def resolve_thread(thread_id: str, reply: str) -> None:
+    out("gh", "api", "graphql", "-f", "query=mutation($threadId: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) { comment { id } } }", "-f", f"threadId={thread_id}", "-f", f"body={reply}")
+    out("gh", "api", "graphql", "-f", "query=mutation($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { isResolved } } }", "-f", f"threadId={thread_id}")
+
+
+check_name = lambda c: str(c.get("name") or c.get("context") or "?")  # noqa: E731
+
+def required_checks(repo: str, base: str) -> frozenset:
+    """The contexts that the active rulesets of GitHub require on `base`. Classic branch protection is not read: a repository that has only it reads as `no required check`, and the gate then judges every check."""
+    try: rules = ws_lib.gh_json(["api", f"repos/{repo}/rules/branches/{base}?per_page=100"], timeout=CMD_TIMEOUT)
+    except (subprocess.CalledProcessError, OSError, ValueError) as exc: raise Unevaluable(f"required checks of {base} could not be read: {unread(exc).detail}", "required-checks-unread") from exc
+    try: return frozenset(c["context"] for r in rules if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"])
+    except (KeyError, TypeError) as exc: raise Unevaluable(f"required checks of {base} are not in the answer: {exc!r}", "required-checks-unread") from exc
+
+def check_class(c: dict, required: frozenset = frozenset()) -> str:
+    """A skipped or neutral check is `ignored` only when GitHub names required checks and this one is not among them; GitHub counts a skipped required check as passed, so here it stays `unknown`."""
+    if "state" in c and "status" not in c: return CHECK_CLASS["state"].get(c.get("state"), "unknown")
+    k = "conclusion" if c.get("status") == "COMPLETED" else "status"
+    cls = CHECK_CLASS[k].get(c.get(k), "unknown")
+    return ("ignored" if required and check_name(c) not in required else "unknown") if cls == "skip" else cls
+
+def gather_gate(args: argparse.Namespace) -> Facts:
+    f = Facts(pr=None, merged=False, _pr=None, _unread=None, _stop=False, _stage=0, _rebase_error=None)
+    try:
+        f._root = ws_lib.git(Path.cwd(), "rev-parse", "--show-toplevel", timeout=CMD_TIMEOUT)
+        f.branch = ws_lib.git(f._root, "branch", "--show-current", timeout=CMD_TIMEOUT)
+        f.local_head = ws_lib.git(f._root, "rev-parse", "HEAD", timeout=CMD_TIMEOUT)
+        f.repo = out("gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner")
+        f._stage = S_IDENTITY
+        if f.branch: _read_pr(f, args)
+    except Exception as exc:  # noqa: BLE001
+        f._unread = unread(exc)
+    return f
+
+def _read_pr(f: Facts, args: argparse.Namespace) -> None:
+    prs = ws_lib.gh_json(["pr", "list", "--head", f.branch, "--state", "open", "--json", PR_FIELDS, "--limit", "1"], cwd=f._root, timeout=CMD_TIMEOUT)
+    f._pr = pr = prs[0] if prs else {}
+    if not pr: return
+    base = pr.get("baseRefName") or "main"
+    f.update(pr=pr["number"], url=pr.get("url"), title=pr.get("title"), base=base, head_sha=pr.get("headRefOid") or "")
+    if not f.head_sha: raise Unevaluable("GitHub returned no headRefOid for the PR", "pr-head-unread")
+    if args.resolve_thread:
+        resolve_thread(args.resolve_thread, args.reply)
+        f.update(resolved_threads=[args.resolve_thread], _stop=True)
+        return
+    unresolved = [t for t in fetch_review_threads(f.repo, f.pr) if not t.get("isResolved")]
+    if args.resolve_copilot:
+        copilot = [t for t in unresolved if t.get("comments", {}).get("nodes") and is_copilot_comment(t["comments"]["nodes"][0])]
+        for t in copilot: resolve_thread(t["id"], args.reply)
+        f.resolved_threads = [t["id"] for t in copilot]
+        if copilot: unresolved = [t for t in fetch_review_threads(f.repo, f.pr) if not t.get("isResolved")]
+    out("git", "-C", f._root, "fetch", "origin", base)
+    if args.rebase and f.local_head == f.head_sha and int(ws_lib.git(f._root, "rev-list", "--count", f"{f.local_head}..origin/{base}")):
+        rb = ws_lib.run(["git", "-C", f._root, "rebase", f"origin/{base}"], timeout=CMD_TIMEOUT)
+        if rb.code:
+            ws_lib.run(["git", "-C", f._root, "rebase", "--abort"], timeout=CMD_TIMEOUT)
+            if rb.code == ws_lib.TIMEOUT_CODE: raise Unevaluable(f"git rebase origin/{base} timed out after {CMD_TIMEOUT}s and was aborted", "command-failed")
+            f._rebase_error = (rb.err or rb.out).strip()[:300]
+        else: f.update(local_head=ws_lib.git(f._root, "rev-parse", "HEAD"), rebased=True)
+    f._stage = S_REBASE
+    f._head_known = ws_lib.run(["git", "-C", f._root, "cat-file", "-e", f"{f.head_sha}^{{commit}}"], timeout=CMD_TIMEOUT).code == 0
+    f.behind_count = int(ws_lib.git(f._root, "rev-list", "--count", f"{f.head_sha}..origin/{base}")) if f._head_known else None
+    first_behind = ws_lib.git(f._root, "log", "--reverse", "--format=%ct", f"{f.head_sha}..origin/{base}").splitlines() if f.behind_count else []
+    if f._head_known and f.behind_count:
+        mb = ws_lib.git(f._root, "merge-base", f.head_sha, f"origin/{base}").strip()
+        pr_files = set(ws_lib.git(f._root, "diff", "--name-only", f"{mb}..{f.head_sha}").splitlines())
+        base_files = set(ws_lib.git(f._root, "diff", "--name-only", f"{mb}..origin/{base}").splitlines())
+        f.base_overlap = sorted(pr_files & base_files)
+    else:
+        f.base_overlap = []
+    f.behind_age_seconds, f._stage = (max(0, int(time.time()) - int(first_behind[0])) if first_behind else 0), S_HEAD
+    rollup: dict = {}
+    for idx, c in enumerate(pr.get("statusCheckRollup") or []):
+        key, stamp = (c.get("workflowName") or "", c.get("name") or c.get("context") or f"#{idx}"), str(c.get("startedAt") or c.get("completedAt") or "")
+        if key not in rollup or stamp >= rollup[key][0]: rollup[key] = (stamp, c)
+    f._required = required_checks(f.repo, base)
+    f._checks = [(c, check_class(c, f._required)) for _, c in rollup.values()]
+    f.required_checks, f.ignored_checks = sorted(f._required), [check_name(c) for c, v in f._checks if v == "ignored"]
+    f.checks, f._stage = {k: sum(1 for _, v in f._checks if v == k) for k in ("pass", "fail", "pending", "unknown", "ignored")}, S_CHECKS
+    counts, breakdown = {"high": 0, "medium": 0, "low": 0}, []
+    f.unresolved_threads, f._stage = breakdown, S_REVIEWS
+    for t in unresolved:
+        lbl, w = thread_severity(t)
+        counts[lbl.split()[0].lower()] += 1
+        first = (t.get("comments", {}).get("nodes") or [None])[0]
+        breakdown.append({"id": t["id"], "path": t.get("path"), "line": t.get("line"), "author": (first.get("author") or {}).get("login") if first else "unknown", "severity": lbl, "weight": w, "is_copilot": is_copilot_comment(first) if first else False})
+    score = sum(b["weight"] for b in breakdown)
+    f.update(review_counts=counts, review_blocked=score >= REVIEW_BLOCK_SCORE, review_weighted_score=score, mergeable=pr.get("mergeable"), merge_state_status=pr.get("mergeStateStatus"), is_draft=bool(pr.get("isDraft")), _stage=S_MERGE)
+
+_gate = lambda st, fn: lambda f: fn(f) if f._stage >= st else None  # noqa: E731
+
+def _behind_base(f: Facts):
+    overlap = bool(f.base_overlap) if "base_overlap" in f else True
+    if f.behind_count and f._rebase_error is None and (f.rebased or f._pr.get("mergeable") == "CONFLICTING" or (overlap and f.behind_age_seconds > MAX_BEHIND_AGE)):
+        age = f" ({f.behind_age_seconds // 3600}h > 24h window)" if overlap and f.behind_age_seconds > MAX_BEHIND_AGE and not f.rebased else ""
+        return Reason("act", "behind-base", f"PR head is {f.behind_count} commit(s) behind origin/{f.base}{age}; {'the branch is rebased locally; push it' if f.rebased else 'rerun with --rebase or rebase manually, then push'}")
+
+def _checks(f: Facts):
+    out_r = []
+    for c, cls in f._checks:
+        n = check_name(c)
+        if cls == "fail": out_r.append(Reason("act", "ci-failed", f"CI check '{n}' concluded {c.get('conclusion') or c.get('state')}"))
+        elif cls == "pending": out_r.append(Reason("wait", "ci-pending", f"CI check '{n}' still {c.get('status') or c.get('state')} on {f.head_sha[:10]}"))
+        elif cls == "unknown":
+            out_r.append(Reason("unevaluable", "ci-unknown", f"CI check '{n}' has an unknown state (status={c.get('status')}, conclusion={c.get('conclusion')}, state={c.get('state')})"))
+    reported = {check_name(c) for c, _ in f._checks}
+    out_r += [Reason("wait", "ci-pending", f"required CI check '{n}' is not reported on {f.head_sha[:10]}") for n in sorted(f._required - reported)]
+    if not out_r and all(c.get("context") == "local-ci" for c, _ in f._checks):
+        return Reason("wait", "ci-pending", f"no CI check reported yet on {f.head_sha[:10]}")
+    return out_r
+
+def _merge_state(f: Facts):
+    st = f.merge_state_status
+    if st == "UNKNOWN": return Reason("wait", "merge-state-unknown", "mergeStateStatus=UNKNOWN (GitHub still computing)")
+    if st == "BLOCKED" and f.checks["pending"] and not f.checks["fail"]: return None
+    if st not in READY_MERGE_STATES | {"DRAFT", "UNSTABLE"}: return Reason("act", "merge-state", f"mergeStateStatus={st}")
+
+def _not_ready(f: Facts):
+    if not f._unread:
+        f.overall_ready = not f._reasons and f.merge_state_status in READY_MERGE_STATES
+        if not f.overall_ready and not f._reasons: return Reason("act", "not-ready", f"mergeStateStatus={f.merge_state_status} is not CLEAN, and no other reason explains it")
+
+GATE_RULES: tuple = (
+    _gate(S_IDENTITY, lambda f: Reason("act", "detached-head", "HEAD is detached; check out the PR branch") if f.branch == "" else None),
+    _gate(S_IDENTITY, lambda f: Reason("act", "no-pr", f"no open PR for branch '{f.branch}' in {f.repo}; open one") if f._pr == {} else None),
+    _gate(S_REBASE, lambda f: Reason("act", "rebase-conflict", f"rebase onto origin/{f.base} hit a conflict and was aborted: {f._rebase_error}") if f._rebase_error is not None else None),
+    _gate(S_REBASE, lambda f: Reason("act", "head-mismatch", f"local HEAD {f.local_head[:10]} is not the PR head {f.head_sha[:10]}; push the branch (or pull it) so both are the same commit") if f.local_head != f.head_sha else None),
+    _gate(S_HEAD, lambda f: Reason("unevaluable", "pr-head-unread", f"PR head {f.head_sha[:10]} is not in the local repository; fetch it") if f._head_known is False else None),
+    _gate(S_HEAD, _behind_base),
+    _gate(S_HEAD, lambda f: Reason("act", "draft", "PR is in draft mode; mark it ready for review") if f._pr.get("isDraft") else None),
+    _gate(S_CHECKS, _checks),
+    _gate(S_REVIEWS, lambda f: [Reason("act", "review-thread", f"unresolved review thread {b['id']} ({b['path']}:{b['line']}), severity={b['severity']}; weighted score {s} >= {REVIEW_BLOCK_SCORE} blocks") for b in (f.unresolved_threads or [])] if (s := sum(b["weight"] for b in (f.unresolved_threads or []))) >= REVIEW_BLOCK_SCORE else None),
+    _gate(S_MERGE, lambda f: Reason("wait", "mergeable-unknown", "GitHub has not finished computing mergeability") if f.mergeable == "UNKNOWN" else Reason("act", "not-mergeable", f"PR is not mergeable (mergeable={f.mergeable})") if f.mergeable != "MERGEABLE" else None),
+    _gate(S_MERGE, _merge_state),
+    _gate(S_MERGE, _not_ready),
+)
+PRECEDENCE = ("act", "unevaluable", "wait")
+
+def evaluate(f: Facts, rules: tuple = GATE_RULES) -> list:
+    reasons: list = []
+    f._reasons = reasons
+    for rule in () if f._stop else rules:
+        try: got = rule(f)
+        except Exception as exc:  # noqa: BLE001
+            reasons.append(unread(exc)); break  # noqa: E702
+        reasons += [got] if isinstance(got, Reason) else got or []
+    return reasons + ([f._unread] if f._unread else [])
+
+def summarize(reasons: list, merged: bool) -> tuple:
+    winner = next((c for c in PRECEDENCE if any(r.verdict == c for r in reasons)), "pass")
+    verdict = "merged" if merged and winner == "pass" else winner
+    return EXIT[winner], verdict, next((r.kind for r in reasons if r.verdict == winner), verdict)
+
+def choose_merge_method(settings: dict, merges: list, want_squash: bool) -> tuple:
+    if missing := [k for k in ("allow_merge_commit", "allow_rebase_merge", "allow_squash_merge") if k not in settings]:
+        return None, Reason("unevaluable", "repo-settings-unread", f"repository settings have no {', '.join(missing)}")
+    m_ok, r_ok, s_ok = (bool(settings[k]) for k in ("allow_merge_commit", "allow_rebase_merge", "allow_squash_merge"))
+    sq = ["--squash", "--delete-branch"]
+    if want_squash: return (sq, None) if s_ok else (None, Reason("act", "merge-method", "--squash given, but the repository forbids squash merges"))
+    if merges:
+        return (["--merge"], None) if m_ok else (None, Reason("act", "merge-method", f"branch holds merge commit(s) {', '.join(m[:10] for m in merges)}; the repository forbids merge commits and GitHub cannot rebase them; rebase the branch onto the base and push"))
+    return next(((fl, None) for ok, fl in ((r_ok, ["--rebase"]), (m_ok, ["--merge"]), (s_ok, sq)) if ok), (None, Reason("act", "merge-method", "the repository allows no merge method")))
+
+def merge(f: Facts, args: argparse.Namespace) -> Optional[Reason]:
+    f.merge_commits = merges = ws_lib.git(f._root, "rev-list", "--merges", f"origin/{f.base}..{f.head_sha}").split()
+    try: settings = json.loads(out("gh", "api", f"repos/{f.repo}"))
+    except ValueError as exc: raise Unevaluable(f"repository settings are not JSON: {exc}", "repo-settings-unread") from exc
+    flags, refusal = choose_merge_method(settings, merges, args.squash)
+    if refusal: return refusal
+    f.merge_command = cmd = ["gh", "pr", "merge", str(f.pr), *flags, "--match-head-commit", f.head_sha]
+    done = ws_lib.run(cmd, timeout=CMD_TIMEOUT)
+    state = json.loads(out("gh", "pr", "view", str(f.pr), "--json", "state") or "{}")
+    f.merged = state.get("state") == "MERGED"
+    if f.merged: return None
+    if done.code:
+        hint = f"; branch merge commits: {', '.join(m[:10] for m in merges)}" if merges else ""
+        return Reason("act", "merge-refused", f"'{' '.join(cmd)}' failed: {(done.err or done.out).strip()[:600]}{hint}")
+    return Reason("unevaluable", "merge-unconfirmed", f"'{' '.join(cmd)}' exited 0 but the PR state is {state.get('state')}")
+
+def print_report(res: dict) -> None:
+    c, line = COLOR, "=" * 70
+    col = {EXIT["pass"]: c["green"], EXIT["wait"]: c["yellow"]}.get(res["exit_code"], c["red"])
+    title = f"{res.get('repo') or '?'} #{res['pr']}" if res.get("pr") else (res.get("repo") or "?")
+    print(f"\n{c['bold']}{c['cyan']}{line}\n  WORKSPACE PR MERGE GATE: {title}\n{line}{c['off']}")
+    for lbl, k in (("Title", "title"), ("URL", "url"), ("Branch", "branch"), ("PR head", "head_sha"), ("Local HEAD", "local_head"), ("Base", "base"), ("Required", "required_checks"), ("Skipped, not required", "ignored_checks"), ("Checks", "checks"), ("Reviews", "review_counts"), ("mergeable", "mergeable"), ("mergeStateStatus", "merge_state_status"), ("Merge command", "merge_command")):
+        if (val := res.get(k)) not in (None, []): print(f"  {c['bold']}{lbl}:{c['off']} {(', ' if k.endswith('_checks') else ' ').join(val) if isinstance(val, list) else val}")
+    print(f"\n{c['bold']}{col}  STATUS: {res['verdict'].upper()} (exit {res['exit_code']}, {res['kind']}){c['off']}")
+    tag = {"act": c["red"], "wait": c["yellow"], "unevaluable": c["red"]}
+    for r in res["reasons"]: print(f"  {tag.get(r['verdict'], '')}[{r['verdict']}]{c['off']} {r['kind']}: {r['detail']}")
+    if res["exit_code"] == EXIT["pass"] and not res.get("merged") and res.get("pr"): print(f"\nTo merge this PR now, run:\n  {c['cyan']}ws-pr-gate --merge{c['off']}")
+    if res.get("unresolved_threads"):
+        print(f"\nQuick commands:\n  • Auto-resolve Copilot threads:  {c['cyan']}ws-pr-gate --resolve-copilot --reply \"Fix verified in CI\"{c['off']}\n  • Resolve specific thread:      {c['cyan']}ws-pr-gate --resolve-thread <ID> --reply \"<Explanation>\"{c['off']}")
+    print()
+
+def main(argv: Optional[list] = None) -> None:
+    ap = CliParser(description="Stateless GitHub PR Merge Gate & Review Resolver", formatter_class=argparse.RawDescriptionHelpFormatter)
+    for fl in ("--merge", "--squash", "--rebase", "--resolve-copilot", "--wait", "--json"): ap.add_argument(fl, action="store_true")
+    ap.add_argument("--timeout", type=float, default=600.0)
+    ap.add_argument("--interval", type=float, default=15.0)
+    ap.add_argument("--resolve-thread", metavar="THREAD_ID")
+    ap.add_argument("--reply", metavar="TEXT", default="Resolved per reviewer feedback.")
+    args = ap.parse_args(argv)
+    deadline = time.monotonic() + max(0.0, args.timeout)
+    while True:
+        facts = gather_gate(args)
+        reasons = evaluate(facts)
+        exit_code, verdict, kind = summarize(reasons, bool(facts.merged))
+        if not args.wait or verdict != "wait" or time.monotonic() >= deadline: break
+        time.sleep(min(max(0.5, args.interval), max(0.0, deadline - time.monotonic())))
+    if args.merge and facts.overall_ready and not facts._unread:
+        try: after = merge(facts, args)
+        except Exception as exc:  # noqa: BLE001
+            after = unread(exc)
+        reasons = [] if facts.merged else reasons + [after or unread(RuntimeError("the merge did not complete"))]
+    exit_code, verdict, kind = summarize(reasons, bool(facts.merged))
+    res = {"verdict": verdict, "kind": kind, "exit_code": exit_code, "reasons": [r._asdict() for r in reasons], **facts.public()}
+    print(json.dumps(res, indent=2)) if args.json else print_report(res)
+    sys.exit(exit_code)
+
+if __name__ == "__main__": main()
