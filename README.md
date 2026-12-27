@@ -2,12 +2,13 @@
 
 The base every agent of mine builds its development environment on, whatever the project. Only the plain part: how to work, and how a machine is set up.
 
-Two parts. Install either one without the other.
+Three parts. Each installs without the others.
 
 | Part | What it gives you | Install |
 |---|---|---|
 | `process/` | Working principles, five-step engineering flow skills, and stateless PR/delivery gates for Claude Code, Codex and Antigravity | `bash process/install.sh` |
 | `setup/` | Shell, git and base tools, and the Claude Code, Codex and Antigravity (`agy`) command line clients, for macOS and Linux (`--skip-packages` or `--packages-only`) | `bash setup/install.sh` |
+| `gate/` | Optional: a hook that asks before a production change, and refuses to print or overwrite a secret | a plugin, [below](#the-gate-optional) |
 
 Skills and tools are linked into your home directory. The shell start files, the git and ssh config and Claude Code's `CLAUDE.md` are small files of your own that read the shared ones, so that what a tool writes into them stays on your machine. Codex and Antigravity get a copy of the principles: run `process/install.sh` again after a pull.
 
@@ -40,6 +41,31 @@ Run both installers, open a new `zsh`, and then give the employee its own accoun
 
 An employee has the same environment as its owner, so give each account only the permissions the work needs.
 
+## The gate (optional)
+
+`gate/` is a plugin with one hook, which reads a tool call before it runs. It is for a machine whose accounts can reach production. Leave it out where account permissions are the limit, as on an employee's.
+
+| The call | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Can change production: deploy, apply, publish, write a production secret or data, destroy volumes or data, change DNS or hosts | asks you | refuses: it cannot ask | asks you |
+| Would put a secret value into the transcript | refuses | refuses | refuses |
+| Writes a secret file (`.env`, private keys, `tfstate`, `tfvars`) | refuses | refuses | refuses |
+| Anything else | no verdict | no verdict | passes it on |
+
+The Antigravity column follows its documentation and has not been tried in a signed-in session. Claude Code and Codex were.
+
+Install it from the GitHub repository (`<owner>/cornerstone`):
+
+```bash
+claude plugin marketplace add <owner>/cornerstone && claude plugin install gate@cornerstone
+codex plugin marketplace add <owner>/cornerstone && codex plugin add gate@cornerstone
+agy plugin install <your clone>/gate
+```
+
+Then, in Codex, open `/hooks` and trust the gate's hook: **until you do, Codex skips it without a word**. A Claude Code marketplace added from a local path is read straight from that folder, so another branch there means another gate. `claude plugin uninstall gate@cornerstone` takes it out again.
+
+What it does not do. It reads the text of a call, so it stops mistakes, not an agent that means to get around it, and an agent that may edit the client's settings can turn it off. It does not look inside a script (`python -c`, or a deploy script when neither its name nor its arguments say what and where), at MCP or browser tools, or at a file you `@`-mention. After a context switch to production, a `kubectl apply` that names no environment passes. It knows production by the word `prod` or `production` in a command: a host, context or database named otherwise is not seen as production. It needs `python3`, and Claude Code 2.1.295 or later to refuse when the hook itself fails.
+
 ## Secrets in this repository
 
 It is public. CI scans its whole history with [`gitleaks`](.gitleaks.toml), after a push: a secret found there has to be revoked. Before a push, GitHub's push protection, on by default for your account, stops the kinds it knows.
@@ -48,11 +74,11 @@ It is public. CI scans its whole history with [`gitleaks`](.gitleaks.toml), afte
 
 | Command | What it shows | What it cannot show |
 |---|---|---|
-| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; Claude Code and Codex list the skills and load the principles | Package installation; reading from a real 1Password account |
+| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; Claude Code and Codex list the skills and load the principles; the gate blocks and passes what its tests say, and each installed client takes the plugin | Package installation; reading from a real 1Password account |
 | `uv run prove.py` | Z3: the model of the step that puts a file in place loses nothing, and the clock arithmetic is right for any offset. Runs: the real `link`, `include_file`, `copy_file`, `p8`, `p9` and `tt` behave that way on the states and inputs it tries | States it does not try; every other line of the scripts |
 | `bash clean-machine.sh` | Everything, starting from an empty Ubuntu image: each listed tool answers in a new `zsh`, the clone stays clean, a second run installs nothing | macOS; signing in |
 
-A client that is not installed is reported as `SKIPPED`, never as a pass. The Antigravity client has no check yet.
+A client that is not installed is reported as `SKIPPED`, never as a pass. For Antigravity only the plugin install is checked, not what the client does with it.
 
 A directory that sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (with direnv, say) has its own config folder, and what was installed under `HOME` is only partly read there. `verify.sh` clears both, and says so with a `NOTE` when your shell has them.
 

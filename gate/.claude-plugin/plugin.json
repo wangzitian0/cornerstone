@@ -1,0 +1,5 @@
+{
+  "name": "gate",
+  "description": "Asks before a production change; refuses to print a secret or write a secret file.",
+  "hooks": "./hooks/claude.json"
+}

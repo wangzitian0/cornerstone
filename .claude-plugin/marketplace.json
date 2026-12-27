@@ -1,0 +1,12 @@
+{
+  "name": "cornerstone",
+  "description": "Optional parts of cornerstone, installed as plugins.",
+  "owner": { "name": "cornerstone" },
+  "plugins": [
+    {
+      "name": "gate",
+      "source": "./gate",
+      "description": "Asks before a production change; refuses to print a secret or write a secret file."
+    }
+  ]
+}

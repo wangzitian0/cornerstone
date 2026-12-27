@@ -1,0 +1,16 @@
+{
+  "cornerstone-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|read_file|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./gate.py --host agy || echo '{\"decision\": \"deny\", \"reason\": \"gate: cannot run, so the call is refused\"}'",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

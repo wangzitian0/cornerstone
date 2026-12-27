@@ -214,9 +214,35 @@ else
 fi
 
 if command -v agy >/dev/null 2>&1; then
-  echo "SKIPPED: agy is installed, but this script has no offline check for it yet"
+  echo "SKIPPED: agy is installed, but this script has no offline check of its skills or principles yet"
 else
   echo "SKIPPED: agy not installed"
+fi
+
+# The optional gate: what it blocks and passes, then that each client takes it as a plugin.
+clean python3 "$box/copy/gate/test_gate.py" >"$box/gate.log" 2>&1 || { cat "$box/gate.log" >&2; fail "the gate's tests"; }
+echo "PASS: the gate blocks and passes what its tests say"
+if command -v claude >/dev/null 2>&1; then
+  clean claude plugin marketplace add "$box/copy" >/dev/null || fail "Claude Code does not read the marketplace"
+  clean claude plugin install gate@cornerstone >/dev/null || fail "Claude Code does not install the gate"
+  grep -q PreToolUse <<<"$(clean claude plugin details gate@cornerstone)" || fail "Claude Code does not see the gate's hook"
+  echo "PASS: Claude Code installs the gate plugin with its hook"
+else
+  echo "SKIPPED: gate plugin in Claude Code (claude not installed)"
+fi
+if command -v codex >/dev/null 2>&1; then
+  clean codex plugin marketplace add "$box/copy" >/dev/null 2>&1 || fail "Codex does not read the marketplace"
+  clean codex plugin add gate@cornerstone >/dev/null 2>&1 || fail "Codex does not install the gate"
+  grep -qE '^gate@cornerstone +installed, enabled' <<<"$(clean codex plugin list 2>/dev/null)" || fail "Codex does not enable the gate"
+  echo "PASS: Codex installs the gate plugin (its hook runs once you trust it)"
+else
+  echo "SKIPPED: gate plugin in Codex (codex not installed)"
+fi
+if command -v agy >/dev/null 2>&1; then
+  grep -q cornerstone-gate <<<"$(clean agy plugin install "$box/copy/gate" 2>&1)" || fail "Antigravity does not take the gate's hook"
+  echo "PASS: Antigravity installs the gate plugin with its hook"
+else
+  echo "SKIPPED: gate plugin in Antigravity (agy not installed)"
 fi
 
 # Everything above ran with a cleared environment. Say so where this shell is not like that.
