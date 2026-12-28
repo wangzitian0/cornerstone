@@ -7,7 +7,7 @@ Two parts.
 | Part | What it gives you | Install |
 |---|---|---|
 | `process/` | Working principles, shared delivery rules, five-step engineering flow skills, and stateless PR/delivery gates for Claude Code, Codex and Antigravity | `bash process/install.sh` |
-| `setup/` | Shell, git and base tools, Node and Python at listed versions, the Claude Code, Codex and Antigravity (`agy`) command line clients, and tool servers for browser control and documentation lookup, for macOS and Linux | `bash init.sh` installs both parts |
+| `setup/` | Shell, git and base tools, Node and Python at listed versions, the Claude Code, Codex and Antigravity (`agy`) command line clients, their desktop apps where there is a desktop, and tool servers for browser control and documentation lookup, for macOS and Linux | `bash init.sh` installs both parts |
 
 ## A new machine
 
@@ -24,6 +24,14 @@ bash init.sh
 | `bash init.sh --check` | changes nothing, and lists the packages, versions, clients and tool servers that differ. It does not look at config files or rules, and says so |
 | `bash init.sh --skip-packages` | config files, rules and skills only; installs nothing |
 | `bash init.sh --packages-only` | packages, tools and clients, for a setup that keeps its own dotfiles |
+
+**Desktop or server.** On macOS, and on Linux where a graphical desktop is installed, `init.sh` also installs the Claude, ChatGPT (which holds Codex) and Antigravity apps, from their vendors' apt sources or Homebrew. A server gets the command line clients only. By their vendors' documentation the apps read the same rules, skills and tool servers as the command line clients. They differ in this:
+
+- What `with-env` adds does not reach them: for an app, sign in with `gh auth login` and put your name and email in `~/.gitconfig.local`.
+- A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that a directory sets does not reach them.
+- Each app carries its own engine, whose version can differ from the command line client's.
+- Claude's app has its own sign-in.
+- After the first run, log out of the desktop and in again, so that the apps read the new shell.
 
 **Versions** are listed once, in [`setup/versions.conf`](setup/versions.conf). [`mise`](https://mise.jdx.dev) installs Node and Python. A project pins its own tools in its own repository (`.tool-versions`, `.nvmrc`, `.python-version`); `mise` reads those, and nothing here knows about any project.
 

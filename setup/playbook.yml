@@ -21,12 +21,30 @@
     brew_formulae:
       [git, zsh, jq, tree, gh, direnv, ripgrep, fd, fzf, shellcheck, gitleaks, podman]
 
+    # A machine with a desktop also gets the apps with a window; a server gets the command line
+    # clients only. macOS always has a desktop.
+    desktop: "{{ ansible_facts['os_family'] == 'Darwin' or (sessions.matched | default(0)) > 0 }}"
+    # With the oldest release that each vendor supports.
+    desktop_linux:
+      - {package: claude-desktop, ubuntu: "22.04", debian: "12"}
+      - {package: antigravity-app, ubuntu: "20.04", debian: "10"}
+      - {package: chatgpt, ubuntu: "24.04", debian: "13"}
+    desktop_mac:
+      - {cask: claude, app: Claude.app}
+      - {cask: chatgpt, app: ChatGPT.app}
+      - {cask: antigravity, app: Antigravity.app}
+
   tasks:
     - name: Only apt Linux and macOS are set up here
       ansible.builtin.assert:
         that: ansible_facts['os_family'] in ['Debian', 'Darwin']
         fail_msg: "No package list for {{ ansible_facts['distribution'] }}: only apt Linux and macOS are set up."
         quiet: true
+
+    - name: Is there a graphical desktop
+      when: ansible_facts['os_family'] == 'Debian'
+      ansible.builtin.find: {paths: [/usr/share/xsessions, /usr/share/wayland-sessions], patterns: "*.desktop"}
+      register: sessions
 
     - name: Packages on Debian and Ubuntu
       when: ansible_facts['os_family'] == 'Debian'
@@ -210,6 +228,93 @@
               ansible.builtin.file: {path: "{{ chrome_folder.path }}", state: absent}
               when: chrome_folder.path is defined
 
+        - name: Which desktop apps are missing
+          ansible.builtin.set_fact:
+            desktop_missing: "{{ desktop_missing | default([]) + [item.package] }}"
+          loop: "{{ desktop_linux if desktop else [] }}"
+          when:
+            - item.package not in ansible_facts['packages']
+            - deb_arch in ['amd64', 'arm64']
+            - ansible_facts['distribution_version'] is version(item[ansible_facts['distribution'] | lower] | default('999'), '>=')
+
+        - name: Desktop apps with no build for this system
+          ansible.builtin.debug:
+            msg: >-
+              NOT INSTALLED: {{ item.package }} has no build for {{ ansible_facts['distribution'] }}
+              {{ ansible_facts['distribution_version'] }} {{ deb_arch }}
+          loop: "{{ desktop_linux if desktop else [] }}"
+          when: item.package not in ansible_facts['packages'] and item.package not in desktop_missing | default([])
+
+        - name: Desktop apps are not installed
+          ansible.builtin.debug: {msg: "a run installs {{ desktop_missing | default([]) | join(', ') }}"}
+          changed_when: true
+          when: desktop_missing | default([]) | length > 0 and ansible_check_mode
+
+        # Claude and Antigravity from their apt sources, so that apt updates them. A source that
+        # is there already, however it got there, is left as it is: a second one with another key
+        # path stops every `apt update`.
+        - name: Desktop apps
+          when: desktop_missing | default([]) | length > 0 and not ansible_check_mode
+          become: true
+          block:
+            - name: Claude's apt source
+              when: "'claude-desktop' in desktop_missing and 'downloads.claude.ai/claude-desktop/' not in sources.stdout"
+              block:
+                - name: Anthropic's signing key
+                  ansible.builtin.get_url:
+                    url: https://downloads.claude.ai/claude-desktop/key.asc
+                    dest: /usr/share/keyrings/claude-desktop-archive-keyring.asc
+                    mode: "0644"
+                - name: Anthropic's repository
+                  ansible.builtin.copy:
+                    dest: /etc/apt/sources.list.d/claude-desktop.list
+                    content: "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main\n"
+                    mode: "0644"
+
+            # The package ships this list and this key under these paths.
+            - name: Antigravity's apt source
+              when: "'antigravity-app' in desktop_missing and 'antigravity-auto-updater-dev' not in sources.stdout"
+              block:
+                - name: Google's signing key
+                  ansible.builtin.get_url:
+                    url: https://us-central1-apt.pkg.dev/doc/repo-signing-key.gpg
+                    dest: /usr/share/keyrings/antigravity-repo-key.asc
+                    mode: "0644"
+                - name: The key, in the form the package ships
+                  ansible.builtin.command: >-
+                    gpg --batch --yes --dearmor --output /etc/apt/keyrings/antigravity-repo-key.gpg
+                    /usr/share/keyrings/antigravity-repo-key.asc
+                - name: Google's repository
+                  ansible.builtin.copy:
+                    dest: /etc/apt/sources.list.d/antigravity-app.list
+                    content: "deb [signed-by=/etc/apt/keyrings/antigravity-repo-key.gpg] https://us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/ antigravity-app-debian main\n"
+                    mode: "0644"
+
+            - name: Claude and Antigravity apps
+              ansible.builtin.apt:
+                name: "{{ desktop_missing | difference(['chatgpt']) }}"
+                update_cache: true
+
+            # OpenAI publishes a .deb that adds its own apt source.
+            - name: ChatGPT app, which holds Codex
+              when: "'chatgpt' in desktop_missing"
+              block:
+                - name: A folder for the app, which only root can write
+                  ansible.builtin.tempfile: {state: directory}
+                  register: chatgpt_folder
+                - name: OpenAI's package
+                  ansible.builtin.get_url:
+                    url: "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_{{ deb_arch }}.deb"
+                    dest: "{{ chatgpt_folder.path }}/chatgpt.deb"
+                    mode: "0644"
+                - name: Install the app
+                  ansible.builtin.command: apt-get install -y "{{ chatgpt_folder.path }}/chatgpt.deb"
+                  environment: {DEBIAN_FRONTEND: noninteractive}
+              always:
+                - name: Remove the app's download
+                  ansible.builtin.file: {path: "{{ chatgpt_folder.path }}", state: absent}
+                  when: chatgpt_folder.path is defined
+
     - name: Packages on macOS
       when: ansible_facts['os_family'] == 'Darwin'
       block:
@@ -223,6 +328,17 @@
         - name: 1Password CLI and Chrome
           community.general.homebrew_cask: {name: "{{ item }}"}
           loop: "{{ ['1password-cli'] + ([] if chrome_app.stat.exists else ['google-chrome']) }}"
+
+        # Before the clients: the codex inside the ChatGPT app is linked, not installed twice.
+        - name: Which desktop apps are there
+          ansible.builtin.stat: {path: "/Applications/{{ item.app }}"}
+          loop: "{{ desktop_mac }}"
+          register: mac_apps
+
+        - name: Desktop apps
+          community.general.homebrew_cask: {name: "{{ item.item.cask }}"}
+          loop: "{{ mac_apps.results | rejectattr('stat.exists') }}"
+          loop_control: {label: "{{ item.item.cask }}"}
 
     - name: Which of oh-my-zsh and its plugins are there
       ansible.builtin.stat: {path: "{{ home }}/{{ item.dest }}"}
