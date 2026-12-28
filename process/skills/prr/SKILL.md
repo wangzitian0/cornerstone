@@ -20,8 +20,8 @@ Read the literal `severity:` tag; do not infer severity from tone. Let the repos
 2. **Reply, then resolve.** The reply cites evidence: a commit SHA, a test command, or a line link. "Fixed" alone is not a reply.
 3. **Settle each finding; do not just fix it.** First name the requirement that it threatens. Then take one of three: delete the code it lands in, decline it with a written reason, or fix it. Example: fixing every finding more than doubled one change's extraction code, and its hand-written parsing was removed later.
 4. **Resolve only what you verified** as deleted, declined, fixed or obsolete. Never resolve an ambiguous or unverified thread.
-5. **False report.** Decline it with the evidence. Where its cause is plain, remove the cause. Add a test only where the Root bullet `Thin gates` (section `Engineering discipline`) and the Repo tier keep one.
-6. **Stop below the threshold.** Once the unresolved weight is below the blocking threshold, reply that what is left stays as it is, and open no further review round for it. A review that the production reservation requires still applies.
+5. **False report.** Decline it with the evidence and remove its cause. Add a test only where the Root bullet `Thin gates` (section `Engineering discipline`) and the Repo tier keep one.
+6. **Stop below the threshold.** Once every finding has its requirement named and the unresolved weight is below the blocking threshold, reply that what is left stays as it is, and open no further review round for it. A review that the production reservation or the Repo tier requires still applies, on the current head.
 
 ## Merge gate
 
