@@ -94,6 +94,15 @@ reads .claude/CLAUDE.md process/RULES.md
 grep -qx 'my own line' "$box/home/.claude/CLAUDE.md" || fail "adding the rules dropped a line of CLAUDE.md"
 echo "PASS: an earlier CLAUDE.md gets the rules and keeps its own lines"
 
+# A ~/.zprofile of yours, with Homebrew's line or the like, keeps it and gets ours after.
+printf 'eval "my own setup"\n' >"$box/home/.zprofile"
+install_again
+reads .zprofile setup/zsh/zprofile
+[ "$(head -1 "$box/home/.zprofile")" = 'eval "my own setup"' ] || fail "a line of ~/.zprofile was dropped"
+install_again
+[ "$(grep -c 'setup/zsh/zprofile' "$box/home/.zprofile")" = 1 ] || fail "a second install added the ~/.zprofile line again"
+echo "PASS: a ~/.zprofile of yours keeps its lines and gets ours once"
+
 # Installing from another clone, or after the clone moved: CLAUDE.md names the clone that ran, also
 # when its last line, your own rules file, is already there.
 cp -R "$box/copy" "$box/second"
@@ -204,6 +213,9 @@ grep -qF 'a rule of this machine' "$box/vault/.config/cornerstone/rules.local.md
 printf 'GH_TOKEN=mine\n' >"$fetched"
 fetch >/dev/null
 [ "$(grep '^GH_TOKEN=' "$fetched")" = 'GH_TOKEN=mine' ] || fail "a line of yours did not win over the vault"
+printf '# >>> from 1Password, rewritten by init.sh\nKEEP=me\n' >"$fetched"
+if fetch >/dev/null 2>&1; then fail "a block without its end marker was rewritten"; fi
+grep -qxF 'KEEP=me' "$fetched" || fail "a line of yours was lost with a broken block"
 echo "PASS: one token brings references by ID, the rules file and the git name, and no value reaches the disk"
 
 # What each client would send a model, caught by a server on this machine: no account, no tokens.

@@ -32,7 +32,13 @@ if [ "$mode" = --check ]; then
   have_uv || { echo "cannot tell: uv $UV_VERSION is not installed, so nothing else was looked at. Run init.sh." >&2; exit 2; }
 elif [ "$(uname -s)" = Darwin ]; then
   if ! command -v brew >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/brew ] && [ ! -x /usr/local/bin/brew ]; then
-    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    installer="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    # With a terminal it can ask for the sudo password; without one it must not wait for anything.
+    if [ -t 0 ]; then
+      env -u OP_SERVICE_ACCOUNT_TOKEN /bin/bash -c "$installer"
+    else
+      env -u OP_SERVICE_ACCOUNT_TOKEN NONINTERACTIVE=1 /bin/bash -c "$installer"
+    fi
   fi
 elif ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || [ ! -x /usr/bin/python3 ]; then
   "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
@@ -43,7 +49,7 @@ for brew in /opt/homebrew/bin/brew /usr/local/bin/brew; do
 done
 if ! have_uv; then
   echo "installing uv $UV_VERSION"
-  curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | UV_NO_MODIFY_PATH=1 sh
+  curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | env -u OP_SERVICE_ACCOUNT_TOKEN UV_NO_MODIFY_PATH=1 sh
 fi
 
 # The one value a person pastes. Kept in a file only they can read; with-env reads it there.
@@ -64,13 +70,25 @@ args=()
 # that runs Ansible itself is a throwaway one.
 [ "$(uname -s)" != Linux ] || args+=(-e ansible_python_interpreter=/usr/bin/python3)
 [ "$mode" != --packages-only ] || args+=(-e '{"links": false}')
-# Only a person can type a sudo password; with none needed, nothing is asked.
-if [ "$(uname -s)" = Linux ] && [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then args+=(--ask-become-pass); fi
+# Only a person can type a sudo password; with none needed, nothing is asked. -k: a password
+# typed a moment ago does not count, because Ansible's own sudo cannot use it.
+if [ "$(uname -s)" = Linux ] && [ "$(id -u)" -ne 0 ] && ! sudo -k -n true 2>/dev/null; then args+=(--ask-become-pass); fi
 locale=C.UTF-8
 [ "$(uname -s)" != Darwin ] || locale=en_US.UTF-8
-LC_ALL="$locale" "$uv" tool run --python "$PYTHON_VERSION" \
-  --from "ansible-core==$ANSIBLE_CORE_VERSION" --with "ansible==$ANSIBLE_VERSION" \
-  ansible-playbook -i localhost, "$here/setup/playbook.yml" "${args[@]+"${args[@]}"}"
+from=(--python "$PYTHON_VERSION" --from "ansible-core==$ANSIBLE_CORE_VERSION" --with "ansible==$ANSIBLE_VERSION")
+if [ "$mode" = --check ]; then
+  # Not even Ansible is downloaded to look.
+  from=(--offline "${from[@]}")
+  "$uv" tool run "${from[@]}" ansible-playbook --version >/dev/null 2>&1 ||
+    { echo "cannot tell: Ansible $ANSIBLE_CORE_VERSION is not downloaded, so nothing else was looked at. Run init.sh." >&2; exit 2; }
+fi
+status=0
+LC_ALL="$locale" "$uv" tool run "${from[@]}" \
+  ansible-playbook -i localhost, "$here/setup/playbook.yml" "${args[@]+"${args[@]}"}" || status=$?
 
-[ "$mode" = --check ] && exit 0
+[ "$mode" = --check ] && exit "$status"
+if [ "$status" != 0 ]; then
+  echo "THE RUN FAILED, see above. Put it right and run init.sh again." >&2
+  exit "$status"
+fi
 bash "$here/setup/remaining.sh"

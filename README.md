@@ -33,13 +33,15 @@ bash init.sh
 - its fields `GIT_USER_NAME` and `GIT_USER_EMAIL` go into `~/.gitconfig.local`;
 - a document: the machine's own rules file.
 
-No secret value is written to disk. The token itself is kept in `~/.config/cornerstone/op-token`, readable by you alone.
+No secret value is written to disk. The token you paste is kept in `~/.config/cornerstone/op-token`, readable by you alone; a token that comes from your environment is used and not saved. The env file is copied to `~/.dotfiles-backup/` before it is rewritten.
+
+On Linux `init.sh` also makes `zsh` your login shell.
 
 ## What lands where
 
 Skills and tools are linked into your home directory. The shell start files, the git and ssh config and Claude Code's `CLAUDE.md` are small files of your own that read the shared ones, so that what a tool writes into them stays on your machine. Codex and Antigravity get a copy of the principles and rules: run `process/install.sh` again after a pull. The installer also turns off Codex's `omit_skill_descriptions`, without which Codex sends no skill descriptions.
 
-A file that is already there is moved into a new folder under `~/.dotfiles-backup/`, keeping its path, never over an earlier backup. That includes your git and ssh config: copy your name and email into `~/.gitconfig.local` and your own hosts into `~/.ssh/config.local`. On a machine set up by an earlier version, running the installers again turns its links into files.
+A file that is already there is moved into a new folder under `~/.dotfiles-backup/`, keeping its path, never over an earlier backup; `~/.zprofile` is the exception, it keeps its lines and gets ours after them. That includes your git and ssh config: copy your name and email into `~/.gitconfig.local` and your own hosts into `~/.ssh/config.local`. On a machine set up by an earlier version, running the installers again turns its links into files.
 
 A client is installed by its vendor's installer, only when it is missing. Those installers edit shell start files, so the start files are put back as they were afterwards. What they held in the meantime is kept under `~/.dotfiles-backup/`.
 

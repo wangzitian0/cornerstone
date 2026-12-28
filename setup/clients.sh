@@ -21,6 +21,7 @@ fi
 vendor_installs() {
   export PATH="$HOME/.local/bin:$PATH"                                  # where they install
   unset CLAUDE_CONFIG_DIR CODEX_HOME XDG_CONFIG_HOME XDG_DATA_HOME ZDOTDIR # keep installs and rc edits in real HOME
+  unset OP_SERVICE_ACCOUNT_TOKEN                                           # no installer needs it
   if ! have claude; then
     echo "installing Claude Code"
     curl -fsSL https://claude.ai/install.sh | bash

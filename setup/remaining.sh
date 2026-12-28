@@ -6,6 +6,8 @@ export PATH="$HOME/.local/bin:$PATH"
 left=()
 if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ ! -s "$config/op-token" ]; then
   left+=("1Password token: run 'bash init.sh' in a terminal and paste it when asked")
+elif [ ! -s "$config/op-token" ]; then
+  left+=("the 1Password token came from your environment and is not saved; to keep it here: env -u OP_SERVICE_ACCOUNT_TOKEN bash init.sh, then paste it")
 fi
 if command -v claude >/dev/null 2>&1 && ! grep -qs '^CLAUDE_CODE_OAUTH_TOKEN=' "$config/env" && ! claude auth status >/dev/null 2>&1; then
   left+=("sign in to Claude Code: claude auth login")

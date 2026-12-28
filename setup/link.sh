@@ -8,9 +8,22 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # Tools write into these five (installers, `git config --global`, `gh auth login`), so each is a
 # file of its own that reads the shared one, never a link into this repository.
 note="# Reads the shared settings. Lines added here stay on this machine."
-for name in zshenv zprofile zshrc; do
+for name in zshenv zshrc; do
   include_file "$here/zsh/$name" "$HOME/.$name" "$note" "source $(shell_quote "$here/zsh/$name")"
 done
+# ~/.zprofile is often in use already (Homebrew's setup line goes there), so a file of yours
+# keeps its lines and gets ours after them.
+profile="$HOME/.zprofile" line="source $(shell_quote "$here/zsh/zprofile")"
+if [ -f "$profile" ] && [ ! -L "$profile" ]; then
+  if ! grep -qxF -- "$line" "$profile"; then
+    set_aside "$profile" copy
+    rest="$(grep -v -- '/setup/zsh/zprofile' "$profile" || true)" # not the line for another clone
+    write_file "$profile" "$rest" "$note" "$line"
+    echo "added a line to $profile"
+  fi
+else
+  include_file "$here/zsh/zprofile" "$profile" "$note" "$line"
+fi
 # An XDG git config would still apply beside ~/.gitconfig.
 if [ -e "$HOME/.config/git/config" ] && [ ! -L "$HOME/.config/git/config" ]; then
   set_aside "$HOME/.config/git/config"

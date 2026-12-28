@@ -15,7 +15,7 @@ set_aside() {
   mkdir -p "$root/$stamp.$n/$(dirname "$relative")"
   if [ "${2:-}" = copy ]; then
     cp -p "$1" "$root/$stamp.$n/$relative" || return 1
-    echo "kept a copy of $1 as it was before putting it back: $root/$stamp.$n/$relative"
+    echo "kept a copy of $1 as it was: $root/$stamp.$n/$relative"
     return 0
   fi
   mv "$1" "$root/$stamp.$n/$relative" || return 1

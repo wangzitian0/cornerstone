@@ -22,6 +22,12 @@
       [git, zsh, jq, tree, gh, direnv, ripgrep, fd, fzf, shellcheck, gitleaks, podman]
 
   tasks:
+    - name: Only apt Linux and macOS are set up here
+      ansible.builtin.assert:
+        that: ansible_facts['os_family'] in ['Debian', 'Darwin']
+        fail_msg: "No package list for {{ ansible_facts['distribution'] }}: only apt Linux and macOS are set up."
+        quiet: true
+
     - name: Packages on Debian and Ubuntu
       when: ansible_facts['os_family'] == 'Debian'
       block:
@@ -44,10 +50,25 @@
           ansible.builtin.apt: {name: gitleaks}
           when: gitleaks_policy.stdout is search('Candidate. [0-9]')
 
+        - name: No gitleaks in any apt source
+          ansible.builtin.debug: {msg: "NOT INSTALLED: gitleaks, apt has no package for it here"}
+          when: gitleaks_policy.stdout is not search('Candidate. [0-9]')
+
         # Distributions ship gh builds that GitHub calls broken, and 1Password ships none.
         - name: Which vendor apt sources are there already
-          ansible.builtin.shell: cat /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true
+          # A line that is commented out is not a source.
+          ansible.builtin.shell: grep -hv '^[[:space:]]*#' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true
           register: sources
+          changed_when: false
+          check_mode: false
+
+        - name: Where gh comes from
+          environment: "{{ as_you }}"
+          ansible.builtin.shell: >-
+            if p="$(command -v gh)"; then
+            if dpkg -S "$(readlink -f "$p")" >/dev/null 2>&1; then echo apt; else echo other; fi;
+            else echo none; fi
+          register: gh_from
           changed_when: false
           check_mode: false
 
@@ -57,7 +78,8 @@
           loop: [/etc/apt/keyrings, /usr/share/keyrings]
 
         - name: GitHub's apt source
-          when: "'cli.github.com/packages' not in sources.stdout"
+          # A gh that apt did not install is yours: it is left alone.
+          when: gh_from.stdout != 'other' and 'cli.github.com/packages' not in sources.stdout
           become: true
           block:
             - name: GitHub's signing key
@@ -100,8 +122,9 @@
           become: true
           ansible.builtin.apt: {name: gh, state: latest}
           when: >-
-            'gh' not in ansible_facts['packages']
-            or ansible_facts['packages']['gh'][0]['version'] is match('2\.4[56]\.')
+            gh_from.stdout != 'other' and
+            ('gh' not in ansible_facts['packages']
+            or ansible_facts['packages']['gh'][0]['version'] is match('2\.4[56]\.'))
 
         - name: 1Password CLI
           become: true
@@ -111,6 +134,11 @@
         - name: Is Chrome missing
           ansible.builtin.set_fact:
             chrome_missing: "{{ deb_arch == 'amd64' and 'google-chrome-stable' not in ansible_facts['packages'] }}"
+
+        - name: No Chrome for this processor
+          ansible.builtin.debug:
+            msg: "NOT INSTALLED: Google Chrome has no {{ deb_arch }} build. Browser control needs a Chromium that you install."
+          when: deb_arch != 'amd64'
 
         # apt downloads a package named by URL even under --check, so --check only names it.
         - name: Google Chrome is not installed
@@ -154,22 +182,28 @@
           community.general.homebrew_cask: {name: "{{ item }}"}
           loop: "{{ ['1password-cli'] + ([] if chrome_app.stat.exists else ['google-chrome']) }}"
 
-    - name: oh-my-zsh and its plugins
-      ansible.builtin.git:
-        repo: "https://github.com/{{ item.repo }}"
-        dest: "{{ home }}/{{ item.dest }}"
-        depth: 1
-        update: false
+    - name: Which of oh-my-zsh and its plugins are there
+      ansible.builtin.stat: {path: "{{ home }}/{{ item.dest }}"}
       loop:
         - {repo: ohmyzsh/ohmyzsh, dest: .oh-my-zsh}
         - {repo: zsh-users/zsh-autosuggestions, dest: .oh-my-zsh/custom/plugins/zsh-autosuggestions}
         - {repo: zsh-users/zsh-syntax-highlighting, dest: .oh-my-zsh/custom/plugins/zsh-syntax-highlighting}
+      register: zsh_parts
+
+    - name: oh-my-zsh and its plugins
+      ansible.builtin.git:
+        repo: "https://github.com/{{ item.item.repo }}"
+        dest: "{{ home }}/{{ item.item.dest }}"
+        depth: 1
+      loop: "{{ zsh_parts.results }}"
+      loop_control: {label: "{{ item.item.dest }}"}
+      when: not item.stat.exists
 
     - name: Which mise is there
       ansible.builtin.shell: "'{{ mise }}' version 2>/dev/null | head -1 || true"
       register: mise_now
       # Counted here, so that --check, which skips the install below, still names it.
-      changed_when: (lookup('ansible.builtin.env', 'MISE_VERSION') | regex_replace('^v', '')) not in mise_now.stdout
+      changed_when: (mise_now.stdout ~ ' ').split(' ')[0] != (lookup('ansible.builtin.env', 'MISE_VERSION') | regex_replace('^v', ''))
       check_mode: false
 
     - name: mise at the listed version
@@ -178,7 +212,8 @@
       environment:
         MISE_VERSION: "{{ lookup('ansible.builtin.env', 'MISE_VERSION') }}"
         MISE_INSTALL_PATH: "{{ mise }}"
-      when: (lookup('ansible.builtin.env', 'MISE_VERSION') | regex_replace('^v', '')) not in mise_now.stdout
+        OP_SERVICE_ACCOUNT_TOKEN: ""  # no installer needs it
+      when: (mise_now.stdout ~ ' ').split(' ')[0] != (lookup('ansible.builtin.env', 'MISE_VERSION') | regex_replace('^v', ''))
 
     - name: Folder of the version list
       ansible.builtin.file: {path: "{{ home }}/.config/mise/conf.d", state: directory, mode: "0755"}
@@ -234,6 +269,7 @@
           args: {chdir: "{{ home }}"}  # not a project's folder, whose own Python would answer
           register: secrets
           changed_when: secrets.stdout is search('wrote')
+          failed_when: false
 
         - name: Rules and skills
           environment: "{{ as_you }}"
@@ -263,6 +299,10 @@
         - name: What was said along the way
           ansible.builtin.debug:
             msg: "{{ (linked.stdout_lines | default([])) + (secrets.stdout_lines | default([])) + (rules.stdout_lines | default([])) + (servers_missing.stdout_lines | default([])) }}"
+
+        - name: 1Password brought nothing
+          ansible.builtin.fail: {msg: "Everything else is done. {{ secrets.stderr }}"}
+          when: secrets.rc is defined and secrets.rc != 0
 
     - name: What a check does not look at
       ansible.builtin.debug:

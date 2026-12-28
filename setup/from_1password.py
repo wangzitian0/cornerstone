@@ -23,13 +23,16 @@ CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "
 TAG = os.environ.get("CORNERSTONE_TAG", "cornerstone")
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]*")
 BEGIN, END = "# >>> from 1Password, rewritten by init.sh", "# <<< from 1Password"
+# process/install.sh reads the rules file here, whatever XDG_CONFIG_HOME says.
+RULES = HOME / ".config/cornerstone/rules.local.md"
 
 
 def op(*arguments):
     done = subprocess.run(["op", *arguments], capture_output=True, text=True, timeout=120)
     if done.returncode:
         # op's messages name items and reasons, never field values.
-        sys.exit("1Password: `op %s` failed: %s" % (" ".join(arguments[:2]), done.stderr.strip()[-300:]))
+        sys.exit("1Password: `op %s` failed: %s\nIf the token is wrong, delete %s and run init.sh again."
+                 % (" ".join(arguments[:2]), done.stderr.strip()[-300:], CONFIG / "op-token"))
     return done.stdout
 
 
@@ -51,14 +54,22 @@ def write(path, text):
 def env_file(found):
     path = CONFIG / "env"
     old = path.read_text() if path.is_file() else ""
-    yours = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "", old, flags=re.S)
+    begins = [m.start() for m in re.finditer("(?m)^" + re.escape(BEGIN) + "$", old)]
+    ends = [m.start() for m in re.finditer("(?m)^" + re.escape(END) + "$", old)]
+    if len(begins) != len(ends) or len(begins) > 1 or (begins and ends[0] < begins[0]):
+        sys.exit("%s: the two marker lines of the 1Password block do not pair up. Delete them, and the "
+                 "lines between them that are not yours, then run init.sh again." % path)
+    if not begins and not found:
+        return
+    yours = re.sub("(?ms)^" + re.escape(BEGIN) + "$.*?^" + re.escape(END) + "$\n?", "", old)
     # A line you wrote yourself wins over the vault.
     taken = set(re.findall(r"(?m)^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=", yours))
     lines = [line for name, line in sorted(found.items()) if name not in taken]
     block = "\n".join([BEGIN, *lines, END]) + "\n" if lines else ""
-    new = yours.rstrip("\n") + "\n" if yours.strip() else ""
-    new += block
+    new = (yours.rstrip("\n") + "\n" if yours.strip() else "") + block
     if new != old:
+        if old:
+            keep(path)
         write(path, new)
         print("wrote %s: %s" % (path, ", ".join(name for name in sorted(found) if name not in taken) or "nothing"))
 
@@ -73,16 +84,16 @@ def git_identity(values):
 
 
 def rules_file(text):
-    path = CONFIG / "rules.local.md"
-    if path.is_file() and path.read_text() == text:
+    if RULES.is_file() and RULES.read_text() == text:
         return
-    if path.is_file():
-        keep(path)
-    write(path, text)
-    print("wrote %s" % path)
+    if RULES.is_file():
+        keep(RULES)
+    write(RULES, text)
+    print("wrote %s" % RULES)
 
 
 def main():
+    os.umask(0o077)  # everything written here, backups too, is readable by you alone
     if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
         token = CONFIG / "op-token"
         if not (token.is_file() and token.stat().st_size):
@@ -92,6 +103,7 @@ def main():
     items = json.loads(op("item", "list", "--tags", TAG, "--format", "json") or "[]")
     if not items:
         print("no item tagged %s in a vault this token reads: nothing was fetched" % TAG)
+        env_file({})  # what an earlier run brought is gone from the vault, so it goes here too
         return 0
     found, identity, documents = {}, {}, []
     for item in items:

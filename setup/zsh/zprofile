@@ -1,3 +1,2 @@
-# Read by login shells, after the system's own profile, which on macOS puts its folders first.
-typeset -U path
-export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+# Read by login shells, after the system's own profile.
+source "${${(%):-%N}:A:h}/path.zsh"
