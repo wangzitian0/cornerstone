@@ -6,10 +6,10 @@ Two parts. Install either one without the other.
 
 | Part | What it gives you | Install |
 |---|---|---|
-| `process/` | Working principles, five-step engineering flow skills, and stateless PR/delivery gates for Claude Code, Codex and Antigravity | `bash process/install.sh` |
+| `process/` | Working principles, shared delivery rules, five-step engineering flow skills, and stateless PR/delivery gates for Claude Code, Codex and Antigravity | `bash process/install.sh` |
 | `setup/` | Shell, git and base tools, and the Claude Code, Codex and Antigravity (`agy`) command line clients, for macOS and Linux (`--skip-packages` or `--packages-only`) | `bash setup/install.sh` |
 
-Skills and tools are linked into your home directory. The shell start files, the git and ssh config and Claude Code's `CLAUDE.md` are small files of your own that read the shared ones, so that what a tool writes into them stays on your machine. Codex and Antigravity get a copy of the principles: run `process/install.sh` again after a pull.
+Skills and tools are linked into your home directory. The shell start files, the git and ssh config and Claude Code's `CLAUDE.md` are small files of your own that read the shared ones, so that what a tool writes into them stays on your machine. Codex and Antigravity get a copy of the principles and rules: run `process/install.sh` again after a pull. The installer also turns off Codex's `omit_skill_descriptions`, without which Codex sends no skill descriptions.
 
 A file that is already there is moved into a new folder under `~/.dotfiles-backup/`, keeping its path, never over an earlier backup. That includes your git and ssh config: copy your name and email into `~/.gitconfig.local` and your own hosts into `~/.ssh/config.local`. On a machine set up by an earlier version, running the installers again turns its links into files.
 
@@ -48,11 +48,14 @@ It is public. CI scans its whole history with [`gitleaks`](.gitleaks.toml), afte
 
 | Command | What it shows | What it cannot show |
 |---|---|---|
-| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; Claude Code and Codex list the skills and load the principles | Package installation; reading from a real 1Password account |
+| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; each installed client receives the rules and skills, and an empty `HOME` does not (`delivery.py`) | Package installation; reading from a real 1Password account |
 | `uv run prove.py` | Z3: the model of the step that puts a file in place loses nothing, and the clock arithmetic is right for any offset. Runs: the real `link`, `include_file`, `copy_file`, `p8`, `p9` and `tt` behave that way on the states and inputs it tries | States it does not try; every other line of the scripts |
+| `python3 delivery.py` | The same for your own setup, as a session started in the current folder sees it | Whether the agent obeys what it receives |
 | `bash clean-machine.sh` | Everything, starting from an empty Ubuntu image: each listed tool answers in a new `zsh`, the clone stays clean, a second run installs nothing | macOS; signing in |
 
-A client that is not installed is reported as `SKIPPED`, never as a pass. The Antigravity client has no check yet.
+A client that is not installed is reported as `SKIPPED`, never as a pass. `delivery.py` stands in for the model on your machine, so it needs no account and no token.
+
+Rules that belong to one machine go in `~/.config/cornerstone/rules.local.md`. The installer adds them after the shared ones, and they never enter this repository.
 
 A directory that sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` (with direnv, say) has its own config folder, and what was installed under `HOME` is only partly read there. `verify.sh` clears both, and says so with a `NOTE` when your shell has them.
 
