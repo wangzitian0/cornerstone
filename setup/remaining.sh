@@ -5,7 +5,7 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
 export PATH="$HOME/.local/bin:$PATH"
 left=()
 if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ ! -s "$config/op-token" ]; then
-  left+=("1Password token: run 'bash init.sh' in a terminal and paste it when asked")
+  left+=("if you use 1Password: run 'bash init.sh' in a terminal and paste a service account token")
 elif [ ! -s "$config/op-token" ]; then
   left+=("the 1Password token came from your environment and is not saved; to keep it here: env -u OP_SERVICE_ACCOUNT_TOKEN bash init.sh, then paste it")
 fi

@@ -297,21 +297,13 @@
       ansible.builtin.command: bash "{{ repo }}/setup/clients.sh"
       when: clients_missing.stdout | length > 0
 
-    - name: Config files, secrets, rules, tool servers and shell
+    - name: Config files, rules, tool servers and shell
       when: links | bool
       block:
         - name: Shell, git and ssh config
           ansible.builtin.command: bash "{{ repo }}/setup/link.sh"
           register: linked
           changed_when: linked.stdout is search('(linked|wrote|kept)')
-
-        - name: What the 1Password token brings
-          environment: "{{ as_you }}"
-          ansible.builtin.command: python3 "{{ repo }}/setup/from_1password.py"
-          args: {chdir: "{{ home }}"}  # not a project's folder, whose own Python would answer
-          register: secrets
-          changed_when: secrets.stdout is search('wrote')
-          failed_when: false
 
         - name: Rules and skills
           environment: "{{ as_you }}"
@@ -340,15 +332,12 @@
 
         - name: What was said along the way
           ansible.builtin.debug:
-            msg: "{{ (linked.stdout_lines | default([])) + (secrets.stdout_lines | default([])) + (rules.stdout_lines | default([])) + (servers_missing.stdout_lines | default([])) }}"
+            msg: "{{ (linked.stdout_lines | default([])) + (rules.stdout_lines | default([])) + (servers_missing.stdout_lines | default([])) }}"
 
-        - name: 1Password brought nothing
-          ansible.builtin.fail: {msg: "Everything else is done. {{ secrets.stderr }}"}
-          when: secrets.rc is defined and secrets.rc != 0
 
     - name: What a check does not look at
       ansible.builtin.debug:
         msg: >-
-          NOT LOOKED AT: shell, git and ssh config, what 1Password brings, rules and skills.
+          NOT LOOKED AT: shell, git and ssh config, rules and skills.
           A run puts them in place and changes only what differs.
       when: ansible_check_mode

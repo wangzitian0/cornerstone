@@ -17,7 +17,7 @@ git clone https://github.com/wangzitian0/cornerstone && cd cornerstone
 bash init.sh
 ```
 
-`init.sh` asks for one thing, a 1Password service account token, installs both parts, and ends with what only a person can do: signing in to the clients. It starts a pinned Ansible, and [`setup/playbook.yml`](setup/playbook.yml) does the rest, so running it again changes only what differs.
+`init.sh` asks for one thing that you may skip, a 1Password service account token, installs both parts, and ends with what only a person can do: signing in to the clients. It starts a pinned Ansible, and [`setup/playbook.yml`](setup/playbook.yml) does the rest, so running it again changes only what differs.
 
 | | |
 |---|---|
@@ -27,13 +27,7 @@ bash init.sh
 
 **Versions** are listed once, in [`setup/versions.conf`](setup/versions.conf). [`mise`](https://mise.jdx.dev) installs Node and Python. A project pins its own tools in its own repository (`.tool-versions`, `.nvmrc`, `.python-version`); `mise` reads those, and nothing here knows about any project.
 
-**What one token brings.** In a vault the token reads, tag what belongs to a machine with `cornerstone`:
-
-- an item: each field named like a variable (`GH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) becomes a line of the env file below, as a reference by ID;
-- its fields `GIT_USER_NAME` and `GIT_USER_EMAIL` go into `~/.gitconfig.local`;
-- a document: the machine's own rules file.
-
-No secret value is written to disk. The token you paste is kept in `~/.config/cornerstone/op-token`, readable by you alone; a token that comes from your environment is used and not saved. The env file is copied to `~/.dotfiles-backup/` before it is rewritten.
+**1Password, if you use it.** The token is kept in `~/.config/cornerstone/op-token`, readable by you alone, and every `zsh` exports it. So `op` works for you and for the agents you start, which read what they need from the vaults that the token opens. Everything else that runs in your shell can use it too: give the account only what it may read. Without 1Password, press Enter, and export your values yourself or put them in the env file [below](#variables-and-secrets).
 
 On Linux `init.sh` also makes `zsh` your login shell.
 
@@ -53,9 +47,9 @@ A client is installed by its vendor's installer, only when it is missing. Those 
 with-env claude
 ```
 
-A value is written as it is, or as a 1Password reference (`op://<vault id>/<item id>/<field>`) that is read when the command starts and saved nowhere. The command does not get the 1Password token. The file is read by the 1Password CLI, which `init.sh` installs; values written as they are need no 1Password account. Put a value that holds a `$` or a `#` in single quotes, or it is cut short without a message.
+A value is written as it is, or as a 1Password reference (`op://<vault id>/<item id>/<field>`) that is read when the command starts and saved nowhere. The command gets the 1Password token too, where there is one. The file is read by the 1Password CLI, which `init.sh` installs; values written as they are need no 1Password account. Put a value that holds a `$` or a `#` in single quotes, or it is cut short without a message.
 
-The token is `OP_SERVICE_ACCOUNT_TOKEN`, or the file `~/.config/cornerstone/op-token` (`chmod 600`); where the 1Password app's command line integration is on, you need neither. Keeping the token out of a command's environment does not put it out of reach of a program that runs as you: what limits an employee is what its accounts may do.
+The token is `OP_SERVICE_ACCOUNT_TOKEN`, or the file `~/.config/cornerstone/op-token` (`chmod 600`); where the 1Password app's command line integration is on, you need neither. Any program that runs as you can use it: what limits an employee is what its accounts may do.
 
 ## A new employee's identity
 
@@ -76,7 +70,7 @@ It is public. CI scans its whole history with [`gitleaks`](.gitleaks.toml), afte
 
 | Command | What it shows | What it cannot show |
 |---|---|---|
-| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; one token brings references and no values (against a stand-in `op`); each installed client receives the rules and skills, and an empty `HOME` does not (`delivery.py`) | Package installation; reading from a real 1Password account |
+| `bash verify.sh` | The repository alone installs into an empty `HOME`; what tools write stays out of it; `with-env` reads an env file; `zsh` exports a kept 1Password token; each installed client receives the rules and skills, and an empty `HOME` does not (`delivery.py`) | Package installation; reading from a real 1Password account |
 | `uv run prove.py` | Z3: the model of the step that puts a file in place loses nothing, and the clock arithmetic is right for any offset. Runs: the real `link`, `include_file`, `copy_file`, `p8`, `p9` and `tt` behave that way on the states and inputs it tries | States it does not try; every other line of the scripts |
 | `python3 delivery.py` | The same for your own setup, as a session started in the current folder sees it | Whether the agent obeys what it receives |
 | `bash clean-machine.sh` | `init.sh` on an empty Ubuntu image, as a user with sudo: the listed versions answer in a new `zsh`, each tool server answers, a project's `.nvmrc` wins, a second run changes nothing, `--check` reports a difference without changing it | macOS; signing in; a real 1Password account |

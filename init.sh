@@ -52,7 +52,7 @@ if ! have_uv; then
   curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | env -u OP_SERVICE_ACCOUNT_TOKEN UV_NO_MODIFY_PATH=1 sh
 fi
 
-# The one value a person pastes. Kept in a file only they can read; with-env reads it there.
+# The one value a person may paste. Kept in a file only they can read; zsh and with-env read it there.
 config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
 if [ "$mode" = "" ] && [ -t 0 ] && [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ ! -s "$config/op-token" ]; then
   read -r -s -p "1Password service account token (Enter to skip): " token
