@@ -29,3 +29,13 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_BUNDLE_NO_UPGRADE: "1"
+
+  empty-machine:
+    name: One command on an empty Ubuntu image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # ci.sh scans the whole history
+      - run: bash clean-machine.sh

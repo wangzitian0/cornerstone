@@ -10,7 +10,7 @@ mkdir "$box/home"
 clean() { env -i HOME="$box/home" PATH="$PATH" TERM=dumb "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-clean bash "$box/copy/setup/install.sh" --skip-packages >/dev/null
+clean bash "$box/copy/setup/link.sh" >/dev/null
 clean bash "$box/copy/process/install.sh" >/dev/null
 
 links=0
@@ -29,6 +29,7 @@ reads() { # reads <path under HOME> <path under the folder>: a file of yours tha
   if [ -L "$box/home/$1" ] || ! grep -qF -- "$box/copy/$2" "$box/home/$1"; then fail "$1 under HOME does not read $2"; fi
 }
 reads .zshenv setup/zsh/zshenv
+reads .zprofile setup/zsh/zprofile
 reads .zshrc setup/zsh/zshrc
 reads .gitconfig setup/git/gitconfig
 reads .ssh/config setup/ssh/config
@@ -63,10 +64,9 @@ echo "PASS: git and ssh read the shared config through your files"
 # What tools write into your own files stays out of the folder, and running the installers
 # again keeps it.
 install_again() {
-  clean bash "$box/copy/setup/install.sh" --skip-packages >/dev/null
-  clean bash "$box/copy/process/install.sh" >/dev/null
+  clean bash "$box/copy/init.sh" --skip-packages >/dev/null
 }
-shared=(setup/zsh/zshenv setup/zsh/zshrc setup/git/gitconfig setup/ssh/config process/PRINCIPLES.md process/RULES.md)
+shared=(setup/zsh/zshenv setup/zsh/zprofile setup/zsh/zshrc setup/git/gitconfig setup/ssh/config process/PRINCIPLES.md process/RULES.md)
 unreached() {
   for f in "${shared[@]}"; do cmp -s "$box/copy/$f" "$here/$f" || fail "$1 reached $f"; done
 }
@@ -93,6 +93,26 @@ install_again
 reads .claude/CLAUDE.md process/RULES.md
 grep -qx 'my own line' "$box/home/.claude/CLAUDE.md" || fail "adding the rules dropped a line of CLAUDE.md"
 echo "PASS: an earlier CLAUDE.md gets the rules and keeps its own lines"
+
+# A ~/.zprofile of yours, with Homebrew's line or the like, keeps it and gets ours after.
+printf 'eval "my own setup"\n' >"$box/home/.zprofile"
+install_again
+reads .zprofile setup/zsh/zprofile
+[ "$(head -1 "$box/home/.zprofile")" = 'eval "my own setup"' ] || fail "a line of ~/.zprofile was dropped"
+install_again
+[ "$(grep -c 'setup/zsh/zprofile' "$box/home/.zprofile")" = 1 ] || fail "a second install added the ~/.zprofile line again"
+printf 'source ~/mine/setup/zsh/zprofile\n' >"$box/home/.zprofile"
+install_again
+grep -qxF 'source ~/mine/setup/zsh/zprofile' "$box/home/.zprofile" || fail "a line of yours that looks like ours was dropped"
+rm "$box/home/.zprofile"
+printf 'mine\n' >"$box/home/own-profile" && ln -s own-profile "$box/home/.zprofile"
+install_again
+reads .zprofile setup/zsh/zprofile
+grep -qF "$box/home/.zprofile.yours" "$box/home/.zprofile" || fail "a linked ~/.zprofile is no longer read"
+[ "$(readlink "$box/home/.zprofile.yours")" = own-profile ] || fail "the link of ~/.zprofile was not kept"
+[ "$(cat "$box/home/own-profile")" = mine ] || fail "what ~/.zprofile linked to was written into"
+rm "$box/home/.zprofile.yours" "$box/home/own-profile"
+echo "PASS: a ~/.zprofile of yours, a file or a link, goes on being read and gets ours once"
 
 # Installing from another clone, or after the clone moved: CLAUDE.md names the clone that ran, also
 # when its last line, your own rules file, is already there.
@@ -136,7 +156,7 @@ fi
 echo mine >"$box/home/.profile"
 # The dangling link goes through a linked folder: only a physical cd finds where it leads,
 # and a logical one would move the innocent file away instead.
-mkdir -p "$box/home/sub/dir" && ln -s sub/dir "$box/home/d" && ln -s d/../made "$box/home/.zprofile"
+rm "$box/home/.zprofile" && mkdir -p "$box/home/sub/dir" && ln -s sub/dir "$box/home/d" && ln -s d/../made "$box/home/.zprofile"
 echo innocent >"$box/home/made"
 # shellcheck disable=SC2016
 if clean bash -c 'set -euo pipefail; . "$1/lib.sh"
@@ -173,6 +193,41 @@ if command -v zsh >/dev/null 2>&1; then
 else
   echo "SKIPPED: zsh not installed"
 fi
+
+# What the 1Password token brings, against a stand-in for op: no account, no real secret.
+mkdir -p "$box/op" "$box/vault"
+cat >"$box/op/op" <<'EOF'
+#!/usr/bin/env python3
+import json, sys
+call = sys.argv[1:3]
+if call == ["item", "list"]:
+    print(json.dumps([{"id": "item1", "vault": {"id": "vault1"}, "category": "SECURE_NOTE"},
+                      {"id": "doc1", "vault": {"id": "vault1"}, "category": "DOCUMENT"}]))
+elif call == ["item", "get"]:
+    print(json.dumps({"fields": [{"id": "f1", "label": "GH_TOKEN", "value": "not-a-real-secret"},
+                                 {"id": "f2", "label": "GIT_USER_NAME", "value": "Some One"},
+                                 {"id": "f3", "label": "notesPlain", "value": "not a variable"}]}))
+elif call == ["document", "get"]:
+    print("- a rule of this machine")
+else:
+    sys.exit("stand-in op: unknown call")
+EOF
+chmod +x "$box/op/op"
+fetch() { env -i HOME="$box/vault" PATH="$box/op:$PATH" TERM=dumb OP_SERVICE_ACCOUNT_TOKEN=unused python3 "$box/copy/setup/from_1password.py"; }
+fetch >/dev/null
+fetched="$box/vault/.config/cornerstone/env"
+grep -qxF 'GH_TOKEN=op://vault1/item1/f1' "$fetched" || fail "the env file has no reference by ID for a field of a tagged item"
+if grep -rq 'not-a-real-secret' "$box/vault"; then fail "a secret value was written to disk"; fi
+grep -qF 'a rule of this machine' "$box/vault/.config/cornerstone/rules.local.md" || fail "the rules document did not arrive"
+[ "$(git config --file "$box/vault/.gitconfig.local" user.name)" = "Some One" ] || fail "the git name did not arrive"
+[ -z "$(fetch)" ] || fail "a second fetch changed something"
+printf 'GH_TOKEN=mine\n' >"$fetched"
+fetch >/dev/null
+[ "$(grep '^GH_TOKEN=' "$fetched")" = 'GH_TOKEN=mine' ] || fail "a line of yours did not win over the vault"
+printf '# >>> from 1Password, rewritten by init.sh\nKEEP=me\n' >"$fetched"
+if fetch >/dev/null 2>&1; then fail "a block without its end marker was rewritten"; fi
+grep -qxF 'KEEP=me' "$fetched" || fail "a line of yours was lost with a broken block"
+echo "PASS: one token brings references by ID, the rules file and the git name, and no value reaches the disk"
 
 # What each client would send a model, caught by a server on this machine: no account, no tokens.
 have=()
