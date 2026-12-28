@@ -94,16 +94,36 @@
                 mode: "0644"
               register: gh_source
 
+        - name: Which of 1Password's signature files are there
+          ansible.builtin.stat: {path: "{{ item }}"}
+          loop:
+            - /etc/debsig/policies/AC2D62742012EA22/1password.pol
+            - /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
+          register: debsig_files
+
+        - name: What 1Password still needs
+          ansible.builtin.set_fact:
+            op_policy_missing: "{{ debsig_files.results | rejectattr('stat.exists') | list | length > 0 }}"
+            op_source_missing: "{{ 'downloads.1password.com' not in sources.stdout }}"
+
+        # Under --check nothing is fetched: get_url fails where the folder is not there yet.
+        - name: 1Password's signature policy is not in place
+          ansible.builtin.debug: {msg: "a run puts 1Password's signature policy in place"}
+          changed_when: true
+          when: op_policy_missing | bool and ansible_check_mode
+
         - name: 1Password's signing key
           become: true
           ansible.builtin.get_url:
             url: https://downloads.1password.com/linux/keys/1password.asc
             dest: /usr/share/keyrings/1password-archive-keyring.asc
             mode: "0644"
+          when: (op_policy_missing | bool or op_source_missing | bool) and not ansible_check_mode
 
-        # The signature policy of 1Password's "Get started" page: where debsig-verify is installed,
-        # dpkg checks the package against it.
+        # The signature policy of 1Password's "Get started" page. Ubuntu's dpkg.cfg ships with
+        # no-debsig, so it takes effect only where package signature checks are turned on.
         - name: 1Password's signature policy
+          when: op_policy_missing | bool and not ansible_check_mode
           become: true
           block:
             - name: Folders of the policy
@@ -116,12 +136,11 @@
                 mode: "0644"
             - name: Its key, in the form debsig reads
               ansible.builtin.command: >-
-                gpg --batch --dearmor --output /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
+                gpg --batch --yes --dearmor --output /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
                 /usr/share/keyrings/1password-archive-keyring.asc
-              args: {creates: /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg}
 
         - name: 1Password's apt source
-          when: "'downloads.1password.com' not in sources.stdout"
+          when: op_source_missing | bool
           become: true
           block:
             - name: 1Password's repository
