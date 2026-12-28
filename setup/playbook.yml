@@ -119,10 +119,26 @@
           when: chrome_missing | bool and ansible_check_mode
 
         - name: Google Chrome
-          become: true
-          ansible.builtin.apt:
-            deb: https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           when: chrome_missing | bool and not ansible_check_mode
+          become: true
+          block:
+            - name: A folder for the download, which only root can write
+              ansible.builtin.tempfile: {state: directory}
+              register: chrome_folder
+            - name: Google's package
+              ansible.builtin.get_url:
+                url: https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+                dest: "{{ chrome_folder.path }}/chrome.deb"
+                mode: "0644"
+            # apt-get and not the apt module: the module cannot satisfy a dependency that only a
+            # virtual package provides, as libasound2 is on Ubuntu 24.04.
+            - name: Install it
+              ansible.builtin.command: apt-get install -y "{{ chrome_folder.path }}/chrome.deb"
+              environment: {DEBIAN_FRONTEND: noninteractive}
+          always:
+            - name: Remove the download
+              ansible.builtin.file: {path: "{{ chrome_folder.path }}", state: absent}
+              when: chrome_folder.path is defined
 
     - name: Packages on macOS
       when: ansible_facts['os_family'] == 'Darwin'
