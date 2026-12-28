@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# One command for a new macOS or Linux (apt) machine. It gets a pinned Ansible running and lets
+# setup/playbook.yml do the rest.
+#   bash init.sh                  everything
+#   bash init.sh --check          change nothing: list where this machine differs
+#   bash init.sh --skip-packages  config files, rules and skills only; installs nothing
+#   bash init.sh --packages-only  packages, tools and clients, for a setup that keeps its own dotfiles
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+usage() { echo "usage: init.sh [--check|--skip-packages|--packages-only]" >&2; exit 2; }
+[ "$#" -le 1 ] || usage
+mode="${1:-}"
+case "$mode" in "" | --check | --skip-packages | --packages-only) ;; *) usage ;; esac
+
+if [ "$mode" = --skip-packages ]; then
+  bash "$here/setup/link.sh"
+  exec bash "$here/process/install.sh"
+fi
+
+set -a
+# shellcheck source=SCRIPTDIR/setup/versions.env
+. "$here/setup/versions.env"
+set +a
+export PATH="$HOME/.local/bin:$PATH"
+uv="$HOME/.local/bin/uv"
+have_uv() { [ -x "$uv" ] && [ "$("$uv" --version | awk '{print $2}')" = "$UV_VERSION" ]; }
+
+# What Ansible itself needs: git, curl, python3 and uv. --check installs none of them.
+root=(env)
+[ "$(id -u)" -eq 0 ] || root=(sudo)
+if [ "$mode" = --check ]; then
+  have_uv || { echo "cannot tell: uv $UV_VERSION is not installed, so nothing else was looked at. Run init.sh." >&2; exit 2; }
+elif [ "$(uname -s)" = Darwin ]; then
+  if ! command -v brew >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/brew ] && [ ! -x /usr/local/bin/brew ]; then
+    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  fi
+elif ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+  "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl ca-certificates python3
+fi
+for brew in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  if [ "$(uname -s)" = Darwin ] && [ -x "$brew" ]; then eval "$("$brew" shellenv)"; break; fi
+done
+if ! have_uv; then
+  echo "installing uv $UV_VERSION"
+  curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | UV_NO_MODIFY_PATH=1 sh
+fi
+
+# The one value a person pastes. Kept in a file only they can read; with-env reads it there.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
+if [ "$mode" = "" ] && [ -t 0 ] && [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ ! -s "$config/op-token" ]; then
+  read -r -s -p "1Password service account token (Enter to skip): " token
+  echo
+  if [ -n "$token" ]; then
+    mkdir -p "$config" && chmod 700 "$config"
+    (umask 077 && printf '%s\n' "$token" >"$config/op-token")
+  fi
+  unset token
+fi
+
+args=()
+[ "$mode" != --check ] || args+=(--check --diff)
+[ "$mode" != --packages-only ] || args+=(-e '{"links": false}')
+# Only a person can type a sudo password; with none needed, nothing is asked.
+if [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then args+=(--ask-become-pass); fi
+locale=C.UTF-8
+[ "$(uname -s)" != Darwin ] || locale=en_US.UTF-8
+LC_ALL="$locale" "$uv" tool run --python "$PYTHON_VERSION" \
+  --from "ansible-core==$ANSIBLE_CORE_VERSION" --with "ansible==$ANSIBLE_VERSION" \
+  ansible-playbook -i localhost, "$here/setup/playbook.yml" "${args[@]+"${args[@]}"}"
+
+[ "$mode" = --check ] && exit 0
+bash "$here/setup/remaining.sh"

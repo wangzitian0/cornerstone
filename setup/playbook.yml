@@ -1,0 +1,228 @@
+# What a machine holds: the general tools, at the versions of versions.env, the same on every
+# machine. Run it through init.sh, which starts the pinned Ansible. Nothing here belongs to a
+# project.
+- name: A machine an agent can work on
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    links: true
+    repo: "{{ playbook_dir | dirname }}"
+    home: "{{ ansible_facts['env']['HOME'] }}"
+    person: "{{ ansible_facts['user_id'] }}"
+    deb_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(ansible_facts['architecture'], ansible_facts['architecture']) }}"
+    mise: "{{ home }}/.local/bin/mise"
+    apt_packages:
+      [git, zsh, curl, ca-certificates, gnupg, jq, tree, direnv, ripgrep, fd-find, fzf,
+       shellcheck, podman, python3, python3-apt, openssh-client, unzip, xz-utils]
+    brew_formulae:
+      [git, zsh, jq, tree, gh, direnv, ripgrep, fd, fzf, shellcheck, gitleaks, podman]
+  environment:
+    PATH: "{{ ansible_facts['env']['HOME'] }}/.local/bin:{{ ansible_facts['env']['HOME'] }}/.local/share/mise/shims:{{ ansible_facts['env']['PATH'] }}"
+
+  tasks:
+    - name: Packages on Debian and Ubuntu
+      when: ansible_facts['os_family'] == 'Debian'
+      block:
+        - name: Base packages
+          become: true
+          ansible.builtin.apt:
+            name: "{{ apt_packages }}"
+            update_cache: true
+            cache_valid_time: 3600
+
+        - name: Is gitleaks in an apt source
+          ansible.builtin.command: apt-cache policy gitleaks
+          environment: {LC_ALL: C}
+          register: gitleaks_policy
+          changed_when: false
+          check_mode: false
+
+        - name: gitleaks
+          become: true
+          ansible.builtin.apt: {name: gitleaks}
+          when: gitleaks_policy.stdout is search('Candidate. [0-9]')
+
+        # Distributions ship gh builds that GitHub calls broken, and 1Password ships none.
+        - name: Which vendor apt sources are there already
+          ansible.builtin.shell: cat /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true
+          register: sources
+          changed_when: false
+          check_mode: false
+
+        - name: Key folders
+          become: true
+          ansible.builtin.file: {path: "{{ item }}", state: directory, mode: "0755"}
+          loop: [/etc/apt/keyrings, /usr/share/keyrings]
+
+        - name: GitHub's apt source
+          when: "'cli.github.com/packages' not in sources.stdout"
+          become: true
+          block:
+            - name: GitHub's signing key
+              ansible.builtin.get_url:
+                url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
+                dest: /etc/apt/keyrings/githubcli-archive-keyring.gpg
+                mode: "0644"
+            - name: GitHub's repository
+              ansible.builtin.copy:
+                dest: /etc/apt/sources.list.d/github-cli.list
+                content: "deb [arch={{ deb_arch }} signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main\n"
+                mode: "0644"
+              register: gh_source
+
+        - name: 1Password's apt source
+          when: "'downloads.1password.com' not in sources.stdout"
+          become: true
+          block:
+            - name: 1Password's signing key
+              ansible.builtin.get_url:
+                url: https://downloads.1password.com/linux/keys/1password.asc
+                dest: /usr/share/keyrings/1password-archive-keyring.asc
+                mode: "0644"
+            - name: 1Password's repository
+              ansible.builtin.copy:
+                dest: /etc/apt/sources.list.d/1password.list
+                content: "deb [arch={{ deb_arch }} signed-by=/usr/share/keyrings/1password-archive-keyring.asc] https://downloads.1password.com/linux/debian/{{ deb_arch }} stable main\n"
+                mode: "0644"
+              register: op_source
+
+        - name: Read the new sources
+          become: true
+          ansible.builtin.apt: {update_cache: true}
+          when: gh_source is defined and gh_source is changed or op_source is defined and op_source is changed
+
+        - name: What is installed
+          ansible.builtin.package_facts: {manager: apt}
+
+        - name: GitHub CLI from GitHub's source
+          become: true
+          ansible.builtin.apt: {name: gh, state: latest}
+          when: >-
+            'gh' not in ansible_facts['packages']
+            or ansible_facts['packages']['gh'][0]['version'] is match('2\.4[56]\.')
+
+        - name: 1Password CLI
+          become: true
+          ansible.builtin.apt: {name: 1password-cli}
+
+        # The browser that the browser-control tool server drives. Google builds it for x86_64.
+        - name: Google Chrome
+          become: true
+          ansible.builtin.apt:
+            deb: https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          when: deb_arch == 'amd64' and 'google-chrome-stable' not in ansible_facts['packages']
+
+    - name: Packages on macOS
+      when: ansible_facts['os_family'] == 'Darwin'
+      block:
+        - name: Base packages
+          community.general.homebrew: {name: "{{ brew_formulae }}"}
+
+        - name: Is Chrome there
+          ansible.builtin.stat: {path: /Applications/Google Chrome.app}
+          register: chrome_app
+
+        - name: 1Password CLI and Chrome
+          community.general.homebrew_cask: {name: "{{ item }}"}
+          loop: "{{ ['1password-cli'] + ([] if chrome_app.stat.exists else ['google-chrome']) }}"
+
+    - name: oh-my-zsh and its plugins
+      ansible.builtin.git:
+        repo: "https://github.com/{{ item.repo }}"
+        dest: "{{ home }}/{{ item.dest }}"
+        depth: 1
+        update: false
+      loop:
+        - {repo: ohmyzsh/ohmyzsh, dest: .oh-my-zsh}
+        - {repo: zsh-users/zsh-autosuggestions, dest: .oh-my-zsh/custom/plugins/zsh-autosuggestions}
+        - {repo: zsh-users/zsh-syntax-highlighting, dest: .oh-my-zsh/custom/plugins/zsh-syntax-highlighting}
+
+    - name: Which mise is there
+      ansible.builtin.shell: "'{{ mise }}' version 2>/dev/null | head -1 || true"
+      register: mise_now
+      changed_when: false
+      check_mode: false
+
+    - name: mise at the listed version
+      ansible.builtin.shell: set -o pipefail && curl -fsSL https://mise.run | sh
+      args: {executable: /bin/bash}
+      environment:
+        MISE_VERSION: "{{ lookup('ansible.builtin.env', 'MISE_VERSION') }}"
+        MISE_INSTALL_PATH: "{{ mise }}"
+      when: (lookup('ansible.builtin.env', 'MISE_VERSION') | regex_replace('^v', '')) not in mise_now.stdout
+
+    - name: Folder of the version list
+      ansible.builtin.file: {path: "{{ home }}/.config/mise/conf.d", state: directory, mode: "0755"}
+
+    - name: The version list, where mise reads it
+      ansible.builtin.copy:
+        dest: "{{ home }}/.config/mise/conf.d/cornerstone.toml"
+        mode: "0644"
+        content: |
+          # Written by cornerstone from setup/versions.env. A project's own version files win.
+          [settings]
+          idiomatic_version_file_enable_tools = ["node", "python"]
+          [tools]
+          node = "{{ lookup('ansible.builtin.env', 'NODE_VERSION') }}"
+          python = "{{ lookup('ansible.builtin.env', 'PYTHON_VERSION') }}"
+
+    - name: Which listed versions are missing
+      # A failure here must show: an empty answer would read as "nothing is missing".
+      ansible.builtin.shell: "if [ -x '{{ mise }}' ]; then '{{ mise }}' ls --missing; else echo mise; fi"
+      args: {chdir: "{{ home }}"}
+      register: mise_missing
+      changed_when: mise_missing.stdout | length > 0
+      check_mode: false
+
+    - name: Node and Python at the listed versions
+      ansible.builtin.command: "'{{ mise }}' install --yes"
+      args: {chdir: "{{ home }}"}
+      when: mise_missing.stdout | length > 0
+
+    - name: Which agent clients are missing
+      ansible.builtin.command: bash "{{ repo }}/setup/clients.sh" --missing
+      register: clients_missing
+      changed_when: clients_missing.stdout | length > 0
+      check_mode: false
+
+    - name: The agent clients, each from its vendor's installer
+      ansible.builtin.command: bash "{{ repo }}/setup/clients.sh"
+      when: clients_missing.stdout | length > 0
+
+    - name: Config files, secrets, rules, tool servers and shell
+      when: links | bool
+      block:
+        - name: Shell, git and ssh config
+          ansible.builtin.command: bash "{{ repo }}/setup/link.sh"
+          register: linked
+          changed_when: linked.stdout is search('(linked|wrote|kept)')
+
+        - name: What the 1Password token brings
+          ansible.builtin.command: python3 "{{ repo }}/setup/secrets.py"
+          register: secrets
+          changed_when: secrets.stdout is search('wrote')
+
+        - name: Rules and skills
+          ansible.builtin.command: bash "{{ repo }}/process/install.sh"
+          register: rules
+          changed_when: rules.stdout is search('(linked|wrote|copied|added|turned off|kept)')
+
+        - name: Which tool servers a client still lacks
+          ansible.builtin.command: python3 "{{ repo }}/setup/tool_servers.py" --check
+          register: servers_missing
+          changed_when: servers_missing.stdout is search('would')
+          check_mode: false
+
+        - name: Tool servers
+          ansible.builtin.command: python3 "{{ repo }}/setup/tool_servers.py"
+          when: servers_missing.stdout is search('would')
+
+        - name: zsh as the login shell
+          become: true
+          ansible.builtin.user: {name: "{{ person }}", shell: /usr/bin/zsh}
+          when: ansible_facts['system'] == 'Linux' and person != 'root'
+
+        - name: What was said along the way
+          ansible.builtin.debug:
+            msg: "{{ (linked.stdout_lines | default([])) + (secrets.stdout_lines | default([])) + (rules.stdout_lines | default([])) + (servers_missing.stdout_lines | default([])) }}"

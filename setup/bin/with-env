@@ -16,7 +16,7 @@ if [ "$#" -eq 0 ]; then
 fi
 config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
 file="${CORNERSTONE_ENV_FILE:-$config/env}"
-[ -f "$file" ] || { echo "with-env: no env file at $file (setup/install.sh writes one)" >&2; exit 1; }
+[ -f "$file" ] || { echo "with-env: no env file at $file (init.sh writes one)" >&2; exit 1; }
 command -v op >/dev/null 2>&1 || { echo "with-env: the 1Password CLI (op) is not installed" >&2; exit 1; }
 if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ -s "$config/op-token" ]; then
   OP_SERVICE_ACCOUNT_TOKEN="$(<"$config/op-token")"
