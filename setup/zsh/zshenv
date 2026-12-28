@@ -3,6 +3,10 @@ source "${${(%):-%N}:A:h}/path.zsh"
 
 # The 1Password service account token that init.sh kept, so that `op` works for you and for the
 # agents you start: they read what they need from the vaults that the token opens.
-_op_token="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone/op-token"
-[[ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" && -s "$_op_token" ]] && export OP_SERVICE_ACCOUNT_TOKEN="$(<"$_op_token")"
-unset _op_token
+() {
+    setopt localoptions noxtrace # a traced shell must not print the token
+    local file="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone/op-token"
+    if [[ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" && -r "$file" && -s "$file" ]]; then
+        export OP_SERVICE_ACCOUNT_TOKEN="$(<"$file")"
+    fi
+}

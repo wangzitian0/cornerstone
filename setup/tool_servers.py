@@ -30,7 +30,9 @@ def servers():
     """By name: the package with its version, and the arguments that `mise` starts it with."""
     pinned = versions()
     # The listed Node, wherever the client starts: a project's own Node must not run these.
-    launch = ["-C", str(HOME), "exec", "node@%s" % pinned["NODE_VERSION"], "--", "npx", "-y"]
+    # They have no use for the 1Password token that your shell exports, so they do not get it.
+    launch = ["-C", str(HOME), "exec", "node@%s" % pinned["NODE_VERSION"], "--",
+              "env", "-u", "OP_SERVICE_ACCOUNT_TOKEN", "npx", "-y"]
     listed = {
         "chrome-devtools": ("chrome-devtools-mcp@" + pinned["CHROME_DEVTOOLS_MCP_VERSION"], ["--headless", "--isolated"]),
         "context7": ("@upstash/context7-mcp@" + pinned["CONTEXT7_MCP_VERSION"], []),

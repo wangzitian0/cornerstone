@@ -193,8 +193,9 @@ if command -v zsh >/dev/null 2>&1; then
   printf 'stand-in\n' >"$box/home/.config/cornerstone/op-token"
   # shellcheck disable=SC2016  # the new zsh expands it, not this script
   [ "$(clean zsh -c 'printf %s "$OP_SERVICE_ACCOUNT_TOKEN"' 2>/dev/null)" = stand-in ] || fail "zsh does not export the kept 1Password token"
+  if clean zsh -x -c true 2>&1 | grep -q stand-in; then fail "a traced zsh prints the 1Password token"; fi
   rm "$box/home/.config/cornerstone/op-token"
-  echo "PASS: zsh exports the 1Password token that init.sh kept"
+  echo "PASS: zsh exports the 1Password token that init.sh kept, and a trace does not show it"
 else
   echo "SKIPPED: zsh not installed"
 fi
