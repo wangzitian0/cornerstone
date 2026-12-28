@@ -62,7 +62,7 @@ args=()
 [ "$mode" != --check ] || args+=(--check --diff)
 [ "$mode" != --packages-only ] || args+=(-e '{"links": false}')
 # Only a person can type a sudo password; with none needed, nothing is asked.
-if [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then args+=(--ask-become-pass); fi
+if [ "$(uname -s)" = Linux ] && [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then args+=(--ask-become-pass); fi
 locale=C.UTF-8
 [ "$(uname -s)" != Darwin ] || locale=en_US.UTF-8
 LC_ALL="$locale" "$uv" tool run --python "$PYTHON_VERSION" \

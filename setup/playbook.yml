@@ -200,6 +200,7 @@
 
         - name: What the 1Password token brings
           ansible.builtin.command: python3 "{{ repo }}/setup/secrets.py"
+          args: {chdir: "{{ home }}"}  # not a project's folder, whose own Python would answer
           register: secrets
           changed_when: secrets.stdout is search('wrote')
 
@@ -210,12 +211,14 @@
 
         - name: Which tool servers a client still lacks
           ansible.builtin.command: python3 "{{ repo }}/setup/tool_servers.py" --check
+          args: {chdir: "{{ home }}"}
           register: servers_missing
           changed_when: servers_missing.stdout is search('would')
           check_mode: false
 
         - name: Tool servers
           ansible.builtin.command: python3 "{{ repo }}/setup/tool_servers.py"
+          args: {chdir: "{{ home }}"}
           when: servers_missing.stdout is search('would')
 
         - name: zsh as the login shell
