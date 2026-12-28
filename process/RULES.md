@@ -6,7 +6,7 @@ The skills name three tiers of rules. **Root** is this file and `PRINCIPLES.md`.
 
 ## Writing rules
 
-- **Authority:** The owner sets goals; the agent owns technical choices. Only production changes return to a person. Never use `ask_question` or present options for technical choices.
+- **Authority:** The owner sets goals; the agent owns technical choices. Never use `ask_question` or present options for technical choices.
 - **Reporting:** Back conclusions with causal chain and measured evidence.
 - **SSOT & tool topology:** Keep shared rules and flow skills in `cornerstone`, repo `AGENTS.md`/`.agents/skills/` in each repo, and each memory fact in one scope.
 
@@ -19,7 +19,6 @@ The skills name three tiers of rules. **Root** is this file and `PRINCIPLES.md`.
 
 - **Measure before mutating:** Run read-only probes before proposing architecture or fixes. Cross-check critical claims against two external sources not written by the tested repository.
 - **Thin gates (`Gate -> Dependency -> Fact -> None`):** Keep CI tests for security, isolation, release gates, and real external contracts; surface health and drift as facts. Remove obsolete predecessors and empty guards in the same migration. Outside the Self-guard, retiring wrong-layer static source-text checks or redundant guards is an intentional looser syntax delta and merges when contract coverage holds; keep one executable truth model per invariant (never copy formal or policy predicates into parallel host-language checks).
-- **Fix an owner hold by deletion:** Delete any rule or gate branch holding non-production work for the owner.
 - **Worktree & test hygiene:** Worktrees resolve dependencies internally without `../..`. Run focused single-process tests locally (`pytest <file>::<test> -x`); run full suites on CI.
 - **No faked success:** Never lower a threshold, loosen an assertion, or swallow an exception to manufacture success.
 
