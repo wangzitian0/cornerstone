@@ -28,9 +28,6 @@ expect() { # expect <path under HOME> <path under the folder>
 reads() { # reads <path under HOME> <path under the folder>: a file of yours that reads the shared one
   if [ -L "$box/home/$1" ] || ! grep -qF -- "$box/copy/$2" "$box/home/$1"; then fail "$1 under HOME does not read $2"; fi
 }
-copied() { # copied <path under HOME> <path under the folder>
-  if [ -L "$box/home/$1" ] || ! cmp -s "$box/home/$1" "$box/copy/$2"; then fail "$1 under HOME is not a copy of $2"; fi
-}
 reads .zshenv setup/zsh/zshenv
 reads .zshrc setup/zsh/zshrc
 reads .gitconfig setup/git/gitconfig
@@ -96,6 +93,18 @@ install_again
 reads .claude/CLAUDE.md process/RULES.md
 grep -qx 'my own line' "$box/home/.claude/CLAUDE.md" || fail "adding the rules dropped a line of CLAUDE.md"
 echo "PASS: an earlier CLAUDE.md gets the rules and keeps its own lines"
+
+# Installing from another clone, or after the clone moved: CLAUDE.md names the clone that ran, also
+# when its last line, your own rules file, is already there.
+cp -R "$box/copy" "$box/second"
+mkdir -p "$box/moved/.config/cornerstone"
+echo '- a rule of this machine' >"$box/moved/.config/cornerstone/rules.local.md"
+for clone in copy second; do
+  env -i HOME="$box/moved" PATH="$PATH" TERM=dumb bash "$box/$clone/process/install.sh" >/dev/null
+done
+grep -qxF "@$box/second/process/PRINCIPLES.md" "$box/moved/.claude/CLAUDE.md" ||
+  fail "installing from a second clone left CLAUDE.md on the first one"
+echo "PASS: installing from a second clone points CLAUDE.md at it"
 
 # A machine set up by an earlier version holds links where the files are now.
 for pair in .zshrc:setup/zsh/zshrc .zshenv:setup/zsh/zshenv .gitconfig:setup/git/gitconfig \

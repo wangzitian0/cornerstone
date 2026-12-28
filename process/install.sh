@@ -41,6 +41,9 @@ case "$spaced" in
         echo "added $source to $claude_md"
       done
     else
+      # include_file looks at the last line only, and that may be your rules file, which stays
+      # where it is when this clone moves. So a file without this clone's principles is written again.
+      if [ ! -L "$claude_md" ] && [ -f "$claude_md" ] && ! [ "$claude_md" -ef "$principles" ]; then set_aside "$claude_md"; fi
       include_file "$principles" "$claude_md" "<!-- Shared principles and rules. Lines added here stay on this machine. -->" "${sources[@]/#/@}"
     fi
     ;;
