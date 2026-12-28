@@ -59,8 +59,10 @@ copy_file "$both" "$HOME/.gemini/GEMINI.md"
 #   shell_snapshot           writes every exported variable, tokens too, into a file under
 #                            shell_snapshots while a session runs.
 codex="$(command -v codex || echo "$HOME/.local/bin/codex")" # a new machine's shell may not find it yet
+# Codex is asked what is on: a line in config.toml may sit under a profile and turn nothing off.
+features="$([ ! -x "$codex" ] || CODEX_HOME="$codex_home" "$codex" features list 2>/dev/null)" || features=""
 for feature in omit_skill_descriptions shell_snapshot; do
-  if grep -qE "^$feature *= *false" "$codex_home/config.toml" 2>/dev/null; then
+  if grep -qE "^$feature .* false$" <<<"$features"; then
     : # already off
   elif [ -x "$codex" ] && CODEX_HOME="$codex_home" "$codex" features disable "$feature" >/dev/null 2>&1; then
     echo "turned off $feature in $codex_home/config.toml"
