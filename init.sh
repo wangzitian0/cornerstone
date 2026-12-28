@@ -34,7 +34,7 @@ elif [ "$(uname -s)" = Darwin ]; then
   if ! command -v brew >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/brew ] && [ ! -x /usr/local/bin/brew ]; then
     NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
   fi
-elif ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+elif ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || [ ! -x /usr/bin/python3 ]; then
   "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
   "${root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl ca-certificates python3
 fi
@@ -60,6 +60,9 @@ fi
 
 args=()
 [ "$mode" != --check ] || args+=(--check --diff)
+# On Linux the system's Python runs Ansible's modules: it has the apt bindings, and the Python
+# that runs Ansible itself is a throwaway one.
+[ "$(uname -s)" != Linux ] || args+=(-e ansible_python_interpreter=/usr/bin/python3)
 [ "$mode" != --packages-only ] || args+=(-e '{"links": false}')
 # Only a person can type a sudo password; with none needed, nothing is asked.
 if [ "$(uname -s)" = Linux ] && [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then args+=(--ask-become-pass); fi
