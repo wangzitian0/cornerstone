@@ -41,7 +41,7 @@ On Linux `init.sh` also makes `zsh` your login shell.
 
 Skills and tools are linked into your home directory. The shell start files, the git and ssh config and Claude Code's `CLAUDE.md` are small files of your own that read the shared ones, so that what a tool writes into them stays on your machine. Codex and Antigravity get a copy of the principles and rules: run `process/install.sh` again after a pull. The installer also turns off Codex's `omit_skill_descriptions`, without which Codex sends no skill descriptions.
 
-A file that is already there is moved into a new folder under `~/.dotfiles-backup/`, keeping its path, never over an earlier backup; `~/.zprofile` is the exception, it keeps its lines and gets ours after them. That includes your git and ssh config: copy your name and email into `~/.gitconfig.local` and your own hosts into `~/.ssh/config.local`. On a machine set up by an earlier version, running the installers again turns its links into files.
+A file that is already there is moved into a new folder under `~/.dotfiles-backup/`, keeping its path, never over an earlier backup; `~/.zprofile` is the exception: a file keeps its lines and gets ours after them, and a link becomes `~/.zprofile.yours`, which the new file reads first. That includes your git and ssh config: copy your name and email into `~/.gitconfig.local` and your own hosts into `~/.ssh/config.local`. On a machine set up by an earlier version, running the installers again turns its links into files.
 
 A client is installed by its vendor's installer, only when it is missing. Those installers edit shell start files, so the start files are put back as they were afterwards. What they held in the meantime is kept under `~/.dotfiles-backup/`.
 

@@ -11,13 +11,24 @@ note="# Reads the shared settings. Lines added here stay on this machine."
 for name in zshenv zshrc; do
   include_file "$here/zsh/$name" "$HOME/.$name" "$note" "source $(shell_quote "$here/zsh/$name")"
 done
-# ~/.zprofile is often in use already (Homebrew's setup line goes there), so a file of yours
-# keeps its lines and gets ours after them.
+# ~/.zprofile is often in use already (Homebrew's setup line goes there), so what yours does
+# goes on happening: a file keeps its lines and gets ours after them, and a link moves to
+# ~/.zprofile.yours, which the new file reads first. Nothing is written into what it links to.
 profile="$HOME/.zprofile" line="source $(shell_quote "$here/zsh/zprofile")"
-if [ -f "$profile" ] && [ ! -L "$profile" ]; then
+if [ -L "$profile" ] && [ -e "$profile" ] && ! [ "$profile" -ef "$here/zsh/zprofile" ] &&
+  [ ! -e "$profile.yours" ] && [ ! -L "$profile.yours" ]; then
+  mv "$profile" "$profile.yours"
+  write_file "$profile" "source $(shell_quote "$profile.yours")" "$note" "$line"
+  echo "wrote $profile: it reads $profile.yours, the link that was there"
+elif [ -f "$profile" ] && [ ! -L "$profile" ]; then
   if ! grep -qxF -- "$line" "$profile"; then
     set_aside "$profile" copy
-    rest="$(grep -v -- '/setup/zsh/zprofile' "$profile" || true)" # not the line for another clone
+    # Drop only what this script wrote for another clone: its note and the line under it.
+    rest="$(awk -v note="$note" '
+      held { held = 0; if ($0 ~ /^source .*\/setup\/zsh\/zprofile.?$/) next; print note }
+      $0 == note { held = 1; next }
+      { print }
+      END { if (held) print note }' "$profile")"
     write_file "$profile" "$rest" "$note" "$line"
     echo "added a line to $profile"
   fi

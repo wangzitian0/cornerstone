@@ -101,7 +101,18 @@ reads .zprofile setup/zsh/zprofile
 [ "$(head -1 "$box/home/.zprofile")" = 'eval "my own setup"' ] || fail "a line of ~/.zprofile was dropped"
 install_again
 [ "$(grep -c 'setup/zsh/zprofile' "$box/home/.zprofile")" = 1 ] || fail "a second install added the ~/.zprofile line again"
-echo "PASS: a ~/.zprofile of yours keeps its lines and gets ours once"
+printf 'source ~/mine/setup/zsh/zprofile\n' >"$box/home/.zprofile"
+install_again
+grep -qxF 'source ~/mine/setup/zsh/zprofile' "$box/home/.zprofile" || fail "a line of yours that looks like ours was dropped"
+rm "$box/home/.zprofile"
+printf 'mine\n' >"$box/home/own-profile" && ln -s own-profile "$box/home/.zprofile"
+install_again
+reads .zprofile setup/zsh/zprofile
+grep -qF "$box/home/.zprofile.yours" "$box/home/.zprofile" || fail "a linked ~/.zprofile is no longer read"
+[ "$(readlink "$box/home/.zprofile.yours")" = own-profile ] || fail "the link of ~/.zprofile was not kept"
+[ "$(cat "$box/home/own-profile")" = mine ] || fail "what ~/.zprofile linked to was written into"
+rm "$box/home/.zprofile.yours" "$box/home/own-profile"
+echo "PASS: a ~/.zprofile of yours, a file or a link, goes on being read and gets ours once"
 
 # Installing from another clone, or after the clone moved: CLAUDE.md names the clone that ran, also
 # when its last line, your own rules file, is already there.

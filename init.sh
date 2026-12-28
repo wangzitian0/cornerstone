@@ -79,7 +79,7 @@ from=(--python "$PYTHON_VERSION" --from "ansible-core==$ANSIBLE_CORE_VERSION" --
 if [ "$mode" = --check ]; then
   # Not even Ansible is downloaded to look.
   from=(--offline "${from[@]}")
-  "$uv" tool run "${from[@]}" ansible-playbook --version >/dev/null 2>&1 ||
+  LC_ALL="$locale" "$uv" tool run "${from[@]}" ansible-playbook --version >/dev/null 2>&1 ||
     { echo "cannot tell: Ansible $ANSIBLE_CORE_VERSION is not downloaded, so nothing else was looked at. Run init.sh." >&2; exit 2; }
 fi
 status=0

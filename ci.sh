@@ -81,6 +81,7 @@ echo "PASS: --check reports a difference without changing it, and a run repairs 
 rm -f "$HOME/.local/bin/agy"
 third="$(bash "$here/init.sh" --packages-only </dev/null 2>&1)" || { echo "$third"; fail "installing agy again failed"; }
 clean_clone "after installing agy again"
+[ -x "$HOME/.local/bin/agy" ] || fail "--packages-only did not install agy again"
 grep -qF "$here/setup/zsh/zshrc" "$HOME/.zshrc" || fail "$HOME/.zshrc no longer reads the shared one"
 answer "agy --version" >/dev/null || fail "agy does not answer after installing it again"
 echo "PASS: an installer that runs after setup leaves the clone clean"
