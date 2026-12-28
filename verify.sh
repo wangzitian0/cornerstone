@@ -3,14 +3,11 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 box="$(cd "$(mktemp -d)" && pwd -P)"
-server=""
-trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$box"' EXIT
+trap 'rm -rf "$box"' EXIT
 cp -R "$here" "$box/copy"
 rm -rf "$box/copy/.git"
 mkdir "$box/home"
 clean() { env -i HOME="$box/home" PATH="$PATH" TERM=dumb "$@"; }
-# macOS has no timeout(1) unless coreutils is installed.
-limit="$(command -v timeout || command -v gtimeout || true)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 clean bash "$box/copy/setup/install.sh" --skip-packages >/dev/null
@@ -38,9 +35,15 @@ reads .zshenv setup/zsh/zshenv
 reads .zshrc setup/zsh/zshrc
 reads .gitconfig setup/git/gitconfig
 reads .ssh/config setup/ssh/config
+holds() { # holds <path under HOME>: a copy of yours with the principles and then the rules
+  if [ -L "$box/home/$1" ] || ! cmp -s "$box/home/$1" <(cat "$box/copy/process/PRINCIPLES.md"; echo; cat "$box/copy/process/RULES.md"); then
+    fail "$1 under HOME is not a copy of the principles and rules"
+  fi
+}
 reads .claude/CLAUDE.md process/PRINCIPLES.md
-copied .codex/AGENTS.md process/PRINCIPLES.md
-copied .gemini/GEMINI.md process/PRINCIPLES.md
+reads .claude/CLAUDE.md process/RULES.md
+holds .codex/AGENTS.md
+holds .gemini/GEMINI.md
 for skill in "$box/copy/process/skills"/*/; do
   name="$(basename "$skill")"
   for client in .claude .agents .gemini; do expect "$client/skills/$name" "process/skills/$name"; done
@@ -66,7 +69,7 @@ install_again() {
   clean bash "$box/copy/setup/install.sh" --skip-packages >/dev/null
   clean bash "$box/copy/process/install.sh" >/dev/null
 }
-shared=(setup/zsh/zshenv setup/zsh/zshrc setup/git/gitconfig setup/ssh/config process/PRINCIPLES.md)
+shared=(setup/zsh/zshenv setup/zsh/zshrc setup/git/gitconfig setup/ssh/config process/PRINCIPLES.md process/RULES.md)
 unreached() {
   for f in "${shared[@]}"; do cmp -s "$box/copy/$f" "$here/$f" || fail "$1 reached $f"; done
 }
@@ -84,8 +87,15 @@ grep -qx 'export FROM_A_TOOL=1' "$box/home/.zshrc" || fail "a second install dro
 grep -qx 'Host from-a-tool' "$box/home/.ssh/config" || fail "a second install dropped a host of ~/.ssh/config"
 grep -qx 'note from an agent' "$box/home/.claude/CLAUDE.md" || fail "a second install dropped a line of CLAUDE.md"
 grep -rqx 'note from an agent' "$box/home/.dotfiles-backup" || fail "the edited Codex file was not kept"
-copied .codex/AGENTS.md process/PRINCIPLES.md
+holds .codex/AGENTS.md
 echo "PASS: what tools write into your files stays out of the folder, and is kept"
+
+# A CLAUDE.md from before the rules existed gets them, and keeps what was added to it.
+printf '@%s\nmy own line' "$box/copy/process/PRINCIPLES.md" >"$box/home/.claude/CLAUDE.md"
+install_again
+reads .claude/CLAUDE.md process/RULES.md
+grep -qx 'my own line' "$box/home/.claude/CLAUDE.md" || fail "adding the rules dropped a line of CLAUDE.md"
+echo "PASS: an earlier CLAUDE.md gets the rules and keeps its own lines"
 
 # A machine set up by an earlier version holds links where the files are now.
 for pair in .zshrc:setup/zsh/zshrc .zshenv:setup/zsh/zshenv .gitconfig:setup/git/gitconfig \
@@ -96,7 +106,7 @@ install_again
 reads .zshrc setup/zsh/zshrc
 reads .gitconfig setup/git/gitconfig
 reads .claude/CLAUDE.md process/PRINCIPLES.md
-copied .codex/AGENTS.md process/PRINCIPLES.md
+holds .codex/AGENTS.md
 unreached "replacing an earlier link"
 echo "PASS: the links of an earlier version become files"
 
@@ -155,68 +165,28 @@ else
   echo "SKIPPED: zsh not installed"
 fi
 
-if command -v claude >/dev/null 2>&1; then
-  # The initialize request lists skills and commands without calling a model.
-  out="$(printf '%s\n' '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}' |
-    (cd "$box/home" && clean ${limit:+"$limit" 60} claude -p --input-format stream-json --output-format stream-json --verbose) 2>/dev/null || true)"
-  for skill_dir in "$box/copy/process/skills"/*/; do
-    skill="$(basename "$skill_dir")"
-    grep -q "\"name\":\"$skill\"" <<<"$out" || fail "Claude Code does not list the skill $skill"
+# What each client would send a model, caught by a server on this machine: no account, no tokens.
+have=()
+for client in claude codex agy; do
+  if command -v "$client" >/dev/null 2>&1; then have+=("$client"); fi
+done
+if [ "${#have[@]}" -gt 0 ]; then
+  fresh="$box/fresh"
+  mkdir -p "$fresh/.config/cornerstone" "$box/empty"
+  printf '## This machine\n\n- A rule that stays on this machine.\n' >"$fresh/.config/cornerstone/rules.local.md"
+  env -i HOME="$fresh" PATH="$PATH" TERM=dumb bash "$box/copy/process/install.sh" >/dev/null
+  python3 "$box/copy/delivery.py" --home "$fresh" || fail "a client does not receive what was installed"
+  # The check has to fail for each client where nothing is installed, or its pass means nothing.
+  code=0
+  none="$(python3 "$box/copy/delivery.py" --home "$box/empty" 2>&1)" || code=$?
+  [ "$code" = 1 ] || fail "with nothing installed the delivery check exits $code, not 1"
+  for client in "${have[@]}"; do
+    grep -qE "^$client +rule-lines 0/[0-9]+ .*skills-described 0/" <<<"$none" ||
+      fail "$client gets rules or skills with nothing installed: its check cannot fail"
   done
-  echo "PASS: Claude Code lists all skills"
-
-  # What it would send a model, caught by a server here: no account and no model call.
-  python3 - "$box/request" >"$box/port" <<'PY' &
-import gzip, http.server, sys
-
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("content-length") or 0))
-        if self.headers.get("content-encoding") == "gzip":
-            body = gzip.decompress(body)
-        with open(sys.argv[1], "ab") as out:
-            out.write(body)
-        self.do_GET()
-
-    def do_GET(self):
-        self.send_response(400)
-        self.send_header("content-length", "0")
-        self.end_headers()
-
-    def log_message(self, *args):
-        pass
-
-
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-print(server.server_address[1], flush=True)
-server.serve_forever()
-PY
-  server=$!
-  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$box/port" ] && break; sleep 1; done
-  (cd "$box/home" && clean ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$box/port")" ANTHROPIC_API_KEY=unused \
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ${limit:+"$limit" 90} claude -p hi </dev/null >/dev/null 2>&1) || true
-  heading="$(grep -m1 '^## ' "$box/copy/process/PRINCIPLES.md")"
-  grep -qF -- "$heading" "$box/request" 2>/dev/null || fail "Claude Code does not load the principles"
-  echo "PASS: Claude Code loads the principles"
+  echo "PASS: each installed client receives the rules and skills, and an empty HOME gives it none"
 else
-  echo "SKIPPED: claude not installed"
-fi
-
-if command -v codex >/dev/null 2>&1; then
-  out="$(cd "$box/home" && { clean ${limit:+"$limit" 60} codex debug prompt-input 2>/dev/null || true; })"
-  for word in distill falsify audit ssot "Working principles"; do
-    grep -q "$word" <<<"$out" || fail "Codex does not load: $word"
-  done
-  echo "PASS: Codex loads the principles and flow skills"
-else
-  echo "SKIPPED: codex not installed"
-fi
-
-if command -v agy >/dev/null 2>&1; then
-  echo "SKIPPED: agy is installed, but this script has no offline check for it yet"
-else
-  echo "SKIPPED: agy not installed"
+  echo "SKIPPED: claude, codex and agy not installed"
 fi
 
 # Everything above ran with a cleared environment. Say so where this shell is not like that.

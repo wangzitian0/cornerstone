@@ -47,5 +47,5 @@ export PATH="$HOME/.local/bin:$PATH"
 report="$(bash "$here/verify.sh")" || { echo "$report"; exit 1; }
 echo "$report"
 # Here the clients, zsh and op must be present, so a skipped check is a failure.
-if grep -qE 'SKIPPED: (claude|codex|zsh|op)' <<<"$report"; then echo "FAIL: a check that must run was skipped" >&2; exit 1; fi
+if grep -qE 'SKIPPED: (claude|codex|agy|zsh|op)' <<<"$report"; then echo "FAIL: a check that must run was skipped" >&2; exit 1; fi
 uv run "$here/prove.py"

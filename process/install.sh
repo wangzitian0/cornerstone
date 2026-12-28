@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Give Claude Code, Codex and Antigravity CLI the principles and skills.
+# Give Claude Code, Codex and Antigravity CLI the principles, the shared rules and the skills.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 claude_home="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -16,15 +16,50 @@ codex_home="${CODEX_HOME:-$HOME/.codex}"
 
 # A client may write into its own rules file, so none of them is a link into this repository.
 principles="$here/PRINCIPLES.md"
-warn_changes "$(cd "$here/.." && pwd -P)" process/PRINCIPLES.md
-case "$principles" in
-  *[[:space:]]*) copy_file "$principles" "$claude_home/CLAUDE.md" ;; # an import path ends at a space
-  *) include_file "$principles" "$claude_home/CLAUDE.md" "<!-- Shared principles. Lines added here stay on this machine. -->" "@$principles" ;;
+rules="$here/RULES.md"
+# Rules of this machine only: yours, never part of this repository.
+local_rules="$HOME/.config/cornerstone/rules.local.md"
+warn_changes "$(cd "$here/.." && pwd -P)" process/PRINCIPLES.md process/RULES.md
+both="$(mktemp)"
+trap 'rm -f "$both"' EXIT
+{ cat "$principles"; echo; cat "$rules"; if [ -f "$local_rules" ]; then echo; cat "$local_rules"; fi; } >"$both"
+claude_md="$claude_home/CLAUDE.md"
+sources=("$principles" "$rules")
+if [ -f "$local_rules" ]; then sources+=("$local_rules"); fi
+spaced=""
+for source in "${sources[@]}"; do
+  case "$source" in *[[:space:]]*) spaced=1 ;; esac
+done
+case "$spaced" in
+  1) copy_file "$both" "$claude_md" ;; # an import path ends at a space
+  *)
+    if [ ! -L "$claude_md" ] && [ -f "$claude_md" ] && grep -qxF -- "@$principles" "$claude_md"; then
+      # Yours already: add what it does not read yet, keep the rest.
+      for source in "${sources[@]}"; do
+        grep -qxF -- "@$source" "$claude_md" && continue
+        printf '\n@%s\n' "$source" >>"$claude_md"
+        echo "added $source to $claude_md"
+      done
+    else
+      include_file "$principles" "$claude_md" "<!-- Shared principles and rules. Lines added here stay on this machine. -->" "${sources[@]/#/@}"
+    fi
+    ;;
 esac
 # Codex cannot import a file and Antigravity's import is unchecked: each gets a copy, which
 # running this script again brings up to date.
-copy_file "$principles" "$codex_home/AGENTS.md"
-copy_file "$principles" "$HOME/.gemini/GEMINI.md"
+copy_file "$both" "$codex_home/AGENTS.md"
+copy_file "$both" "$HOME/.gemini/GEMINI.md"
+
+# Codex leaves skill descriptions out of what it sends unless this feature is off, and a model
+# picks a skill by its description.
+codex="$(command -v codex || echo "$HOME/.local/bin/codex")" # a new machine's shell may not find it yet
+if grep -qE '^omit_skill_descriptions *= *false' "$codex_home/config.toml" 2>/dev/null; then
+  : # already off
+elif [ -x "$codex" ] && CODEX_HOME="$codex_home" "$codex" features disable omit_skill_descriptions >/dev/null 2>&1; then
+  echo "turned off omit_skill_descriptions in $codex_home/config.toml"
+else
+  echo "NOTE: Codex was not set to send skill descriptions: run this again once codex is installed"
+fi
 
 for skill in "$here"/skills/*/; do
   name="$(basename "$skill")"
