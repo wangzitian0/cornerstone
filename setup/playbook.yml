@@ -141,7 +141,8 @@
     - name: Which mise is there
       ansible.builtin.shell: "'{{ mise }}' version 2>/dev/null | head -1 || true"
       register: mise_now
-      changed_when: false
+      # Counted here, so that --check, which skips the install below, still names it.
+      changed_when: (lookup('ansible.builtin.env', 'MISE_VERSION') | regex_replace('^v', '')) not in mise_now.stdout
       check_mode: false
 
     - name: mise at the listed version
@@ -229,3 +230,10 @@
         - name: What was said along the way
           ansible.builtin.debug:
             msg: "{{ (linked.stdout_lines | default([])) + (secrets.stdout_lines | default([])) + (rules.stdout_lines | default([])) + (servers_missing.stdout_lines | default([])) }}"
+
+    - name: What a check does not look at
+      ansible.builtin.debug:
+        msg: >-
+          NOT LOOKED AT: shell, git and ssh config, what 1Password brings, rules and skills.
+          A run puts them in place and changes only what differs.
+      when: ansible_check_mode

@@ -21,7 +21,7 @@ bash init.sh
 
 | | |
 |---|---|
-| `bash init.sh --check` | changes nothing, and lists where the machine differs |
+| `bash init.sh --check` | changes nothing, and lists the packages, versions, clients and tool servers that differ. It does not look at config files, rules or secrets, and says so |
 | `bash init.sh --skip-packages` | config files, rules and skills only; installs nothing |
 | `bash init.sh --packages-only` | packages, tools and clients, for a setup that keeps its own dotfiles |
 

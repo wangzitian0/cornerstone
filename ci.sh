@@ -70,6 +70,7 @@ list="$HOME/.config/mise/conf.d/cornerstone.toml"
 rm "$list"
 looked="$(bash "$here/init.sh" --check </dev/null 2>&1)" || { echo "$looked"; fail "--check failed"; }
 [ "$(changed "$looked")" -gt 0 ] || { echo "$looked"; fail "--check did not see a removed version list"; }
+grep -q 'NOT LOOKED AT' <<<"$looked" || fail "--check did not say what it leaves out"
 [ ! -e "$list" ] || fail "--check changed the machine"
 bash "$here/init.sh" </dev/null >/dev/null 2>&1 || fail "a run after --check failed"
 [ -e "$list" ] || fail "a run did not put the version list back"
