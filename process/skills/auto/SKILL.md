@@ -23,12 +23,12 @@ Run this after `ssot`. `auto` runs the fast local pre-flight check, drives the P
 ## Loop
 
 1. Open the PR. An edit to merge-gate code, data or tests, to a required-check workflow, or to release code needs the independent review of the production reservation. Record it on the PR.
-2. Run the `prr` gate. Fix each finding in the issue worktree. Do not touch unrelated files.
-3. Run focused checks on every fix. Use the merge gate that the Workspace or Repo tier names for the repository; where neither names one, use `ws-pr-gate`. Read the decision from the gate exit code. `ws-pr-gate` returns only exit 0, 1, 3 or 4; a repository gate can also return 2 (see the Repo tier).
+2. Run the `prr` gate. Settle each finding as the `prr` thread rules say (delete, decline with a reason, or fix), in the issue worktree. Do not touch unrelated files.
+3. Run focused checks on every change. Use the merge gate that the Workspace or Repo tier names for the repository; where neither names one, use `ws-pr-gate`. Read the decision from the gate exit code. `ws-pr-gate` returns only exit 0, 1, 3 or 4; a repository gate can also return 2 (see the Repo tier).
    - Exit 0: Merge autonomously with the merge command of that gate (`ws-pr-gate --merge` picks `--rebase`, `--merge` or `--squash` from repository settings and passes `--match-head-commit`). If the Repo tier or a loosening Root self-guard marks the diff as a production change, stop for owner approval of that production SHA.
    - Exit 1 (Wait): End the turn. A background re-run of the gate wakes you; never poll in the foreground. If checks remain pending 15 minutes after they started, transition to `Suspend`, record the CI snapshot in the issue, and report `In review`. Do not spin indefinitely.
    - Exit 2 (Production hold): A repository gate returns 2 only for a production change (`outcome="owner"`): report it and ask the owner once for that production change. A gate exit holding a non-production change is a defect: open an issue for it.
-   - Exit 3 (Review or action required): Resolve review-set `review_required` (record an independent review of the head) or fix findings, checks, or conflicts, push, and re-run. If it stays unresolved after three distinct recovery rounds, escalate to the Strongest tier or Suspend.
+   - Exit 3 (Review or action required): Resolve review-set `review_required` (record an independent review of the head) or settle findings and fix checks or conflicts, push, and re-run. If it stays unresolved after three distinct recovery rounds, escalate to the Strongest tier or Suspend.
    - Exit 4 (Could not evaluate): The gate could not read a fact (gh, git, or the PR head). It is never a pass and never a wait. Fix the cause in `reasons[]`, then re-run. Do not merge.
 4. Fix and merge every non-production change without a question to the owner.
 5. Merge. Verify with `ws-delivery-status` that the commit is merged on `origin/main` (exit 0, `CODE_LANDED_STAGE1`).
