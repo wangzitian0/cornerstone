@@ -52,6 +52,11 @@ for tool in git gh op jq rg direnv podman claude codex agy; do
 done
 if [ "$(uname -s -m)" = "Linux x86_64" ]; then answer 'google-chrome --version' || fail "Chrome does not answer"; fi
 echo "PASS: every listed tool answers in a new shell"
+if [ "$(uname -s)" = Linux ]; then
+  for part in /etc/debsig/policies/AC2D62742012EA22/1password.pol /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg; do
+    [ -s "$part" ] || fail "1Password's signature policy is not in place: $part"
+  done
+fi
 
 answer "python3 '$here/setup/tool_servers.py' --probe" || fail "a tool server is missing or does not answer"
 
@@ -68,12 +73,19 @@ echo "PASS: a second run changes nothing"
 # --check names a difference and leaves it.
 list="$HOME/.config/mise/conf.d/cornerstone.toml"
 rm "$list"
+# Also without the signature policy and its folders, as on a machine set up before they came.
+if [ "$(uname -s)" = Linux ]; then
+  sudo rm -rf /etc/debsig/policies/AC2D62742012EA22 /usr/share/debsig/keyrings/AC2D62742012EA22
+fi
 looked="$(bash "$here/init.sh" --check </dev/null 2>&1)" || { echo "$looked"; fail "--check failed"; }
 [ "$(changed "$looked")" -gt 0 ] || { echo "$looked"; fail "--check did not see a removed version list"; }
 grep -q 'NOT LOOKED AT' <<<"$looked" || fail "--check did not say what it leaves out"
 [ ! -e "$list" ] || fail "--check changed the machine"
 bash "$here/init.sh" </dev/null >/dev/null 2>&1 || fail "a run after --check failed"
 [ -e "$list" ] || fail "a run did not put the version list back"
+if [ "$(uname -s)" = Linux ]; then
+  [ -s /etc/debsig/policies/AC2D62742012EA22/1password.pol ] || fail "a run did not put the signature policy back"
+fi
 echo "PASS: --check reports a difference without changing it, and a run repairs it"
 
 # A vendor installer appends to ~/.zshrc. Run one again now that the config is in place, with

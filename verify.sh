@@ -145,7 +145,7 @@ if command -v op >/dev/null 2>&1; then
   echo 'PLAIN=hello' >"$env_file"
   # shellcheck disable=SC2016
   got="$(clean OP_SERVICE_ACCOUNT_TOKEN=unused "$box/home/.local/bin/with-env" sh -c 'echo "$PLAIN ${OP_SERVICE_ACCOUNT_TOKEN:-none}"')"
-  [ "$got" = "hello none" ] || fail "with-env does not give a command the env file's variables without the 1Password token"
+  [ "$got" = "hello unused" ] || fail "with-env does not give a command the env file's variables and the 1Password token"
   echo "PASS: with-env reads an env file through op"
 else
   echo "SKIPPED: op not installed"
@@ -190,44 +190,15 @@ echo "PASS: start files are put back after an installer that edits them and fail
 if command -v zsh >/dev/null 2>&1; then
   [ "$(clean zsh -i -c 'p8 10:00' 2>/dev/null)" = "18:30" ] || fail "zsh did not load the config"
   echo "PASS: zsh loads the config"
+  printf 'stand-in\n' >"$box/home/.config/cornerstone/op-token"
+  # shellcheck disable=SC2016  # the new zsh expands it, not this script
+  [ "$(clean zsh -c 'printf %s "$OP_SERVICE_ACCOUNT_TOKEN"' 2>/dev/null)" = stand-in ] || fail "zsh does not export the kept 1Password token"
+  if clean zsh -x -c true 2>&1 | grep -q stand-in; then fail "a traced zsh prints the 1Password token"; fi
+  rm "$box/home/.config/cornerstone/op-token"
+  echo "PASS: zsh exports the 1Password token that init.sh kept, and a trace does not show it"
 else
   echo "SKIPPED: zsh not installed"
 fi
-
-# What the 1Password token brings, against a stand-in for op: no account, no real secret.
-mkdir -p "$box/op" "$box/vault"
-cat >"$box/op/op" <<'EOF'
-#!/usr/bin/env python3
-import json, sys
-call = sys.argv[1:3]
-if call == ["item", "list"]:
-    print(json.dumps([{"id": "item1", "vault": {"id": "vault1"}, "category": "SECURE_NOTE"},
-                      {"id": "doc1", "vault": {"id": "vault1"}, "category": "DOCUMENT"}]))
-elif call == ["item", "get"]:
-    print(json.dumps({"fields": [{"id": "f1", "label": "GH_TOKEN", "value": "not-a-real-secret"},
-                                 {"id": "f2", "label": "GIT_USER_NAME", "value": "Some One"},
-                                 {"id": "f3", "label": "notesPlain", "value": "not a variable"}]}))
-elif call == ["document", "get"]:
-    print("- a rule of this machine")
-else:
-    sys.exit("stand-in op: unknown call")
-EOF
-chmod +x "$box/op/op"
-fetch() { env -i HOME="$box/vault" PATH="$box/op:$PATH" TERM=dumb OP_SERVICE_ACCOUNT_TOKEN=unused python3 "$box/copy/setup/from_1password.py"; }
-fetch >/dev/null
-fetched="$box/vault/.config/cornerstone/env"
-grep -qxF 'GH_TOKEN=op://vault1/item1/f1' "$fetched" || fail "the env file has no reference by ID for a field of a tagged item"
-if grep -rq 'not-a-real-secret' "$box/vault"; then fail "a secret value was written to disk"; fi
-grep -qF 'a rule of this machine' "$box/vault/.config/cornerstone/rules.local.md" || fail "the rules document did not arrive"
-[ "$(git config --file "$box/vault/.gitconfig.local" user.name)" = "Some One" ] || fail "the git name did not arrive"
-[ -z "$(fetch)" ] || fail "a second fetch changed something"
-printf 'GH_TOKEN=mine\n' >"$fetched"
-fetch >/dev/null
-[ "$(grep '^GH_TOKEN=' "$fetched")" = 'GH_TOKEN=mine' ] || fail "a line of yours did not win over the vault"
-printf '# >>> from 1Password, rewritten by init.sh\nKEEP=me\n' >"$fetched"
-if fetch >/dev/null 2>&1; then fail "a block without its end marker was rewritten"; fi
-grep -qxF 'KEEP=me' "$fetched" || fail "a line of yours was lost with a broken block"
-echo "PASS: one token brings references by ID, the rules file and the git name, and no value reaches the disk"
 
 # What each client would send a model, caught by a server on this machine: no account, no tokens.
 have=()

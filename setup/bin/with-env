@@ -2,9 +2,9 @@
 # with-env <command> [argument]...: run one command with the variables of your env file.
 #
 # A value that starts with op:// is a 1Password reference: `op run` reads it when the command
-# starts, gives it to that command alone and writes it nowhere. The command does not get the
-# 1Password token. That keeps the token out of its environment, not out of reach of a program
-# that runs as you: what limits an employee is what its accounts may do.
+# starts, gives it to that command alone and writes it nowhere. The command gets the 1Password
+# token too, where there is one, so an agent can read the vaults it opens by itself: what limits
+# an employee is what its accounts may do.
 #
 #   CORNERSTONE_ENV_FILE  another env file than ~/.config/cornerstone/env
 # The token is OP_SERVICE_ACCOUNT_TOKEN, or else the file op-token beside the default env file.
@@ -25,6 +25,6 @@ fi
 # On a terminal, masking would take the terminal away from a program that needs one. Anywhere
 # else the output may be kept as a log, so 1Password hides the secrets in it.
 if [ -t 1 ] && [ -t 2 ]; then
-  exec op run --no-masking --env-file="$file" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
+  exec op run --no-masking --env-file="$file" -- "$@"
 fi
-exec op run --env-file="$file" -- env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
+exec op run --env-file="$file" -- "$@"
