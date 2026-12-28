@@ -52,6 +52,11 @@ for tool in git gh op jq rg direnv podman claude codex agy; do
 done
 if [ "$(uname -s -m)" = "Linux x86_64" ]; then answer 'google-chrome --version' || fail "Chrome does not answer"; fi
 echo "PASS: every listed tool answers in a new shell"
+if [ "$(uname -s)" = Linux ]; then
+  for part in /etc/debsig/policies/AC2D62742012EA22/1password.pol /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg; do
+    [ -s "$part" ] || fail "1Password's signature policy is not in place: $part"
+  done
+fi
 
 answer "python3 '$here/setup/tool_servers.py' --probe" || fail "a tool server is missing or does not answer"
 

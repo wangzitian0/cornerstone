@@ -94,15 +94,36 @@
                 mode: "0644"
               register: gh_source
 
+        - name: 1Password's signing key
+          become: true
+          ansible.builtin.get_url:
+            url: https://downloads.1password.com/linux/keys/1password.asc
+            dest: /usr/share/keyrings/1password-archive-keyring.asc
+            mode: "0644"
+
+        # The signature policy of 1Password's "Get started" page: where debsig-verify is installed,
+        # dpkg checks the package against it.
+        - name: 1Password's signature policy
+          become: true
+          block:
+            - name: Folders of the policy
+              ansible.builtin.file: {path: "{{ item }}", state: directory, mode: "0755"}
+              loop: [/etc/debsig/policies/AC2D62742012EA22, /usr/share/debsig/keyrings/AC2D62742012EA22]
+            - name: The policy
+              ansible.builtin.get_url:
+                url: https://downloads.1password.com/linux/debian/debsig/1password.pol
+                dest: /etc/debsig/policies/AC2D62742012EA22/1password.pol
+                mode: "0644"
+            - name: Its key, in the form debsig reads
+              ansible.builtin.command: >-
+                gpg --batch --dearmor --output /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
+                /usr/share/keyrings/1password-archive-keyring.asc
+              args: {creates: /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg}
+
         - name: 1Password's apt source
           when: "'downloads.1password.com' not in sources.stdout"
           become: true
           block:
-            - name: 1Password's signing key
-              ansible.builtin.get_url:
-                url: https://downloads.1password.com/linux/keys/1password.asc
-                dest: /usr/share/keyrings/1password-archive-keyring.asc
-                mode: "0644"
             - name: 1Password's repository
               ansible.builtin.copy:
                 dest: /etc/apt/sources.list.d/1password.list
@@ -121,9 +142,11 @@
         - name: GitHub CLI from GitHub's source
           become: true
           ansible.builtin.apt: {name: gh, state: latest}
+          # One that apt installed before GitHub's source was there is replaced too.
           when: >-
             gh_from.stdout != 'other' and
-            ('gh' not in ansible_facts['packages']
+            (gh_source is changed
+            or 'gh' not in ansible_facts['packages']
             or ansible_facts['packages']['gh'][0]['version'] is match('2\.4[56]\.'))
 
         - name: 1Password CLI

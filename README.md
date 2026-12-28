@@ -7,7 +7,7 @@ Two parts.
 | Part | What it gives you | Install |
 |---|---|---|
 | `process/` | Working principles, shared delivery rules, five-step engineering flow skills, and stateless PR/delivery gates for Claude Code, Codex and Antigravity | `bash process/install.sh` |
-| `setup/` | Shell, git and base tools at listed versions, the Claude Code, Codex and Antigravity (`agy`) command line clients, and tool servers for browser control and documentation lookup, for macOS and Linux | `bash init.sh` installs both parts |
+| `setup/` | Shell, git and base tools, Node and Python at listed versions, the Claude Code, Codex and Antigravity (`agy`) command line clients, and tool servers for browser control and documentation lookup, for macOS and Linux | `bash init.sh` installs both parts |
 
 ## A new machine
 
