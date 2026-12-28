@@ -12,13 +12,14 @@
     person: "{{ ansible_facts['user_id'] }}"
     deb_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(ansible_facts['architecture'], ansible_facts['architecture']) }}"
     mise: "{{ home }}/.local/bin/mise"
+    # For the steps that run as you: where mise and the vendors put programs. Never for a root step.
+    as_you:
+      PATH: "{{ home }}/.local/bin:{{ home }}/.local/share/mise/shims:{{ ansible_facts['env']['PATH'] }}"
     apt_packages:
       [git, zsh, curl, ca-certificates, gnupg, jq, tree, direnv, ripgrep, fd-find, fzf,
        shellcheck, podman, python3, python3-apt, openssh-client, unzip, xz-utils]
     brew_formulae:
       [git, zsh, jq, tree, gh, direnv, ripgrep, fd, fzf, shellcheck, gitleaks, podman]
-  environment:
-    PATH: "{{ ansible_facts['env']['HOME'] }}/.local/bin:{{ ansible_facts['env']['HOME'] }}/.local/share/mise/shims:{{ ansible_facts['env']['PATH'] }}"
 
   tasks:
     - name: Packages on Debian and Ubuntu
@@ -182,12 +183,14 @@
       when: mise_missing.stdout | length > 0
 
     - name: Which agent clients are missing
+      environment: "{{ as_you }}"
       ansible.builtin.command: bash "{{ repo }}/setup/clients.sh" --missing
       register: clients_missing
       changed_when: clients_missing.stdout | length > 0
       check_mode: false
 
     - name: The agent clients, each from its vendor's installer
+      environment: "{{ as_you }}"
       ansible.builtin.command: bash "{{ repo }}/setup/clients.sh"
       when: clients_missing.stdout | length > 0
 
@@ -200,17 +203,20 @@
           changed_when: linked.stdout is search('(linked|wrote|kept)')
 
         - name: What the 1Password token brings
+          environment: "{{ as_you }}"
           ansible.builtin.command: python3 "{{ repo }}/setup/secrets.py"
           args: {chdir: "{{ home }}"}  # not a project's folder, whose own Python would answer
           register: secrets
           changed_when: secrets.stdout is search('wrote')
 
         - name: Rules and skills
+          environment: "{{ as_you }}"
           ansible.builtin.command: bash "{{ repo }}/process/install.sh"
           register: rules
           changed_when: rules.stdout is search('(linked|wrote|copied|added|turned off|kept)')
 
         - name: Which tool servers a client still lacks
+          environment: "{{ as_you }}"
           ansible.builtin.command: python3 "{{ repo }}/setup/tool_servers.py" --check
           args: {chdir: "{{ home }}"}
           register: servers_missing
@@ -218,6 +224,7 @@
           check_mode: false
 
         - name: Tool servers
+          environment: "{{ as_you }}"
           ansible.builtin.command: python3 "{{ repo }}/setup/tool_servers.py"
           args: {chdir: "{{ home }}"}
           when: servers_missing.stdout is search('would')
