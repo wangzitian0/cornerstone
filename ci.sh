@@ -35,8 +35,8 @@ clean_clone "after init.sh"
 gitleaks detect --no-banner --redact --source "$here" || fail "the history holds what looks like a secret, or could not be read"
 
 set -a
-# shellcheck source=SCRIPTDIR/setup/versions.env
-. "$here/setup/versions.env"
+# shellcheck source=SCRIPTDIR/setup/versions.conf
+. "$here/setup/versions.conf"
 set +a
 version() { # version <command> <what its answer must hold>
   local got

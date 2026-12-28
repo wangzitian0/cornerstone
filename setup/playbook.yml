@@ -1,4 +1,4 @@
-# What a machine holds: the general tools, at the versions of versions.env, the same on every
+# What a machine holds: the general tools, at the versions of versions.conf, the same on every
 # machine. Run it through init.sh, which starts the pinned Ansible. Nothing here belongs to a
 # project.
 - name: A machine an agent can work on
@@ -160,7 +160,7 @@
         dest: "{{ home }}/.config/mise/conf.d/cornerstone.toml"
         mode: "0644"
         content: |
-          # Written by cornerstone from setup/versions.env. A project's own version files win.
+          # Written by cornerstone from setup/versions.conf. A project's own version files win.
           [settings]
           idiomatic_version_file_enable_tools = ["node", "python"]
           [tools]

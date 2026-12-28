@@ -25,7 +25,7 @@ bash init.sh
 | `bash init.sh --skip-packages` | config files, rules and skills only; installs nothing |
 | `bash init.sh --packages-only` | packages, tools and clients, for a setup that keeps its own dotfiles |
 
-**Versions** are listed once, in [`setup/versions.env`](setup/versions.env). [`mise`](https://mise.jdx.dev) installs Node and Python. A project pins its own tools in its own repository (`.tool-versions`, `.nvmrc`, `.python-version`); `mise` reads those, and nothing here knows about any project.
+**Versions** are listed once, in [`setup/versions.conf`](setup/versions.conf). [`mise`](https://mise.jdx.dev) installs Node and Python. A project pins its own tools in its own repository (`.tool-versions`, `.nvmrc`, `.python-version`); `mise` reads those, and nothing here knows about any project.
 
 **What one token brings.** In a vault the token reads, tag what belongs to a machine with `cornerstone`:
 

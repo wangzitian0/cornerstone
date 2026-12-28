@@ -18,8 +18,8 @@ if [ "$mode" = --skip-packages ]; then
 fi
 
 set -a
-# shellcheck source=SCRIPTDIR/setup/versions.env
-. "$here/setup/versions.env"
+# shellcheck source=SCRIPTDIR/setup/versions.conf
+. "$here/setup/versions.conf"
 set +a
 export PATH="$HOME/.local/bin:$PATH"
 uv="$HOME/.local/bin/uv"

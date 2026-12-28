@@ -22,7 +22,7 @@ MISE = str(HOME / ".local/bin/mise")  # an absolute path: a client may start wit
 
 
 def versions():
-    pairs = (line.split("=", 1) for line in (HERE / "versions.env").read_text().splitlines() if "=" in line)
+    pairs = (line.split("=", 1) for line in (HERE / "versions.conf").read_text().splitlines() if "=" in line)
     return {name.strip(): value.strip() for name, value in pairs if not name.startswith("#")}
 
 
