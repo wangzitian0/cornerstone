@@ -204,7 +204,7 @@
 
         - name: What the 1Password token brings
           environment: "{{ as_you }}"
-          ansible.builtin.command: python3 "{{ repo }}/setup/secrets.py"
+          ansible.builtin.command: python3 "{{ repo }}/setup/from_1password.py"
           args: {chdir: "{{ home }}"}  # not a project's folder, whose own Python would answer
           register: secrets
           changed_when: secrets.stdout is search('wrote')

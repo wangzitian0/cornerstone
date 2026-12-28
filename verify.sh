@@ -193,7 +193,7 @@ else:
     sys.exit("stand-in op: unknown call")
 EOF
 chmod +x "$box/op/op"
-fetch() { env -i HOME="$box/vault" PATH="$box/op:$PATH" TERM=dumb OP_SERVICE_ACCOUNT_TOKEN=unused python3 "$box/copy/setup/secrets.py"; }
+fetch() { env -i HOME="$box/vault" PATH="$box/op:$PATH" TERM=dumb OP_SERVICE_ACCOUNT_TOKEN=unused python3 "$box/copy/setup/from_1password.py"; }
 fetch >/dev/null
 fetched="$box/vault/.config/cornerstone/env"
 grep -qxF 'GH_TOKEN=op://vault1/item1/f1' "$fetched" || fail "the env file has no reference by ID for a field of a tagged item"
