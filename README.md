@@ -25,7 +25,7 @@ bash init.sh
 | `bash init.sh --skip-packages` | config files, rules and skills only; installs nothing |
 | `bash init.sh --packages-only` | packages, tools and clients, for a setup that keeps its own dotfiles |
 
-**Desktop or server.** On macOS, and on Linux where a graphical desktop is installed, `init.sh` also installs the Claude, ChatGPT (which holds Codex) and Antigravity apps, from their vendors' apt sources or Homebrew. A server gets the command line clients only. By their vendors' documentation the apps read the same rules, skills and tool servers as the command line clients. They differ in this:
+**Desktop or server.** On macOS, and on Linux where a graphical desktop is installed, `init.sh` also installs the Claude, ChatGPT (which holds Codex) and Antigravity apps, from their vendors' apt sources or Homebrew. A server gets the command line clients only. A system that a vendor does not support is named in a `NOT INSTALLED` line: ChatGPT needs Ubuntu 24.04 or Debian 13, the macOS apps need macOS 13, and other Debian derivatives get no app. In local sessions the apps read the same rules, skills and tool servers as the command line clients, by their vendors' documentation. They differ in this:
 
 - What `with-env` adds does not reach them: for an app, sign in with `gh auth login` and put your name and email in `~/.gitconfig.local`.
 - A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that a directory sets does not reach them.

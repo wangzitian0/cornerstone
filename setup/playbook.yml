@@ -273,7 +273,7 @@
 
             # The package ships this list and this key under these paths.
             - name: Antigravity's apt source
-              when: "'antigravity-app' in desktop_missing and 'antigravity-auto-updater-dev' not in sources.stdout"
+              when: "'antigravity-app' in desktop_missing and 'antigravity-auto-updater-dev/ antigravity-app-debian' not in sources.stdout"
               block:
                 - name: Google's signing key
                   ansible.builtin.get_url:
@@ -314,6 +314,11 @@
                 - name: Remove the app's download
                   ansible.builtin.file: {path: "{{ chatgpt_folder.path }}", state: absent}
                   when: chatgpt_folder.path is defined
+          # Said at the end of the run, which then fails: the rest of the machine is still set up.
+          rescue:
+            - name: A desktop app failed to install
+              ansible.builtin.set_fact:
+                desktop_failed: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default('see above') }}"
 
     - name: Packages on macOS
       when: ansible_facts['os_family'] == 'Darwin'
@@ -335,10 +340,21 @@
           loop: "{{ desktop_mac }}"
           register: mac_apps
 
+        - name: Desktop apps need macOS 13
+          ansible.builtin.debug: {msg: "NOT INSTALLED: the desktop apps need macOS 13 or later"}
+          when: ansible_facts['distribution_version'] is version('13', '<')
+
         - name: Desktop apps
-          community.general.homebrew_cask: {name: "{{ item.item.cask }}"}
-          loop: "{{ mac_apps.results | rejectattr('stat.exists') }}"
-          loop_control: {label: "{{ item.item.cask }}"}
+          when: ansible_facts['distribution_version'] is version('13', '>=')
+          block:
+            - name: Desktop app casks
+              community.general.homebrew_cask: {name: "{{ item.item.cask }}"}
+              loop: "{{ mac_apps.results | rejectattr('stat.exists') }}"
+              loop_control: {label: "{{ item.item.cask }}"}
+          rescue:
+            - name: A desktop app failed to install
+              ansible.builtin.set_fact:
+                desktop_failed: "{{ ansible_failed_task.name }}: see above"
 
     - name: Which of oh-my-zsh and its plugins are there
       ansible.builtin.stat: {path: "{{ home }}/{{ item.dest }}"}
@@ -457,3 +473,8 @@
           NOT LOOKED AT: shell, git and ssh config, rules and skills.
           A run puts them in place and changes only what differs.
       when: ansible_check_mode
+
+    - name: A desktop app did not install
+      ansible.builtin.fail:
+        msg: "NOT INSTALLED, everything else is in place. {{ desktop_failed }}"
+      when: desktop_failed is defined
