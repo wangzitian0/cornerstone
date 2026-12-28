@@ -108,11 +108,21 @@
           ansible.builtin.apt: {name: 1password-cli}
 
         # The browser that the browser-control tool server drives. Google builds it for x86_64.
+        - name: Is Chrome missing
+          ansible.builtin.set_fact:
+            chrome_missing: "{{ deb_arch == 'amd64' and 'google-chrome-stable' not in ansible_facts['packages'] }}"
+
+        # apt downloads a package named by URL even under --check, so --check only names it.
+        - name: Google Chrome is not installed
+          ansible.builtin.debug: {msg: a run installs Google Chrome}
+          changed_when: true
+          when: chrome_missing | bool and ansible_check_mode
+
         - name: Google Chrome
           become: true
           ansible.builtin.apt:
             deb: https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-          when: deb_arch == 'amd64' and 'google-chrome-stable' not in ansible_facts['packages']
+          when: chrome_missing | bool and not ansible_check_mode
 
     - name: Packages on macOS
       when: ansible_facts['os_family'] == 'Darwin'
