@@ -273,7 +273,7 @@
 
             # The package ships this list and this key under these paths.
             - name: Antigravity's apt source
-              when: "'antigravity-app' in desktop_missing and 'antigravity-auto-updater-dev/ antigravity-app-debian' not in sources.stdout"
+              when: "'antigravity-app' in desktop_missing and 'antigravity-app-debian' not in sources.stdout"
               block:
                 - name: Google's signing key
                   ansible.builtin.get_url:
