@@ -63,5 +63,5 @@ For complex tasks or large repositories, dispatch parallel native read-only suba
 
 ## 7. Report the baseline
 
-Report four items: the goal, the tools you reuse, the facts you recalled, the worktree path. Use the owner's language and the report format of the Workspace tier, when it defines one.
+Report five items: the goal, your GitHub login and level (Root section `Agent levels`), the tools you reuse, the facts you recalled, the worktree path. Use the owner's language and the report format of the Workspace tier, when it defines one.
 Do not execute test suites during baseline reporting. The baseline report is task metadata only.
