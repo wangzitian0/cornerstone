@@ -3,6 +3,8 @@ Host *
 
 # Hosts of this machine only.
 Include ~/.ssh/config.local
+# A tool that adds hosts writes a file of its own here.
+Include ~/.ssh/config.d/*.conf
 
 Host github.com
   AddKeysToAgent yes
