@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # One command for a new macOS or Linux (apt) machine. It gets a pinned Ansible running and lets
 # setup/playbook.yml do the rest.
-#   bash init.sh                  everything
+#   bash init.sh                  what the profile of this place asks for, see below
 #   bash init.sh --check          change nothing: list where this machine differs
 #   bash init.sh --skip-packages  config files, rules and skills only; installs nothing
 #   bash init.sh --packages-only  packages, tools and clients, for a setup that keeps its own dotfiles
+# The profile is CORNERSTONE_PROFILE, or else the one an earlier run saved:
+#   none, cloud       rules and skills only; downloads nothing and touches no config of yours
+#   owner, employee   everything: packages, clients, config files, rules, skills and tool servers
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: init.sh [--check|--skip-packages|--packages-only]" >&2; exit 2; }
@@ -15,6 +18,24 @@ case "$mode" in "" | --check | --skip-packages | --packages-only) ;; *) usage ;;
 if [ "$mode" = --skip-packages ]; then
   bash "$here/setup/link.sh"
   exec bash "$here/process/install.sh"
+fi
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
+if [ "$mode" = "" ]; then
+  profile="${CORNERSTONE_PROFILE:-}"
+  if [ -z "$profile" ] && [ -f "$config/profile" ]; then profile="$(head -n 1 "$config/profile")"; fi
+  # A place that says nothing about itself is taken for a hosted one and gets the least.
+  case "${profile:-cloud}" in
+    cloud)
+      echo "profile cloud: rules and skills only. For a whole machine: CORNERSTONE_PROFILE=owner bash init.sh"
+      exec bash "$here/process/install.sh"
+      ;;
+    owner | employee)
+      mkdir -p "$config" && chmod 700 "$config"
+      printf '%s\n' "$profile" >"$config/profile"
+      ;;
+    *) echo "init.sh: unknown profile '$profile': cloud, owner or employee" >&2; exit 2 ;;
+  esac
 fi
 
 set -a
@@ -53,7 +74,6 @@ if ! have_uv; then
 fi
 
 # The one value a person may paste. Kept in a file only they can read; zsh and with-env read it there.
-config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
 if [ "$mode" = "" ] && [ -t 0 ] && [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ ! -s "$config/op-token" ]; then
   read -r -s -p "1Password service account token (Enter to skip): " token
   echo

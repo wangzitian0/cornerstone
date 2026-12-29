@@ -28,7 +28,8 @@ for tool in claude codex agy op mise; do
     echo "NOTE: $tool was already at $(command -v "$tool"): this run does not show that it gets installed"
   fi
 done
-bash "$here/init.sh" </dev/null
+CORNERSTONE_PROFILE=owner bash "$here/init.sh" </dev/null
+[ "$(cat "$HOME/.config/cornerstone/profile")" = owner ] || fail "init.sh did not save the profile"
 clean_clone "after init.sh"
 
 # The whole history, with the rules in .gitleaks.toml: this repository is public.
