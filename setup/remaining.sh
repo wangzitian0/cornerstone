@@ -20,6 +20,9 @@ fi
 if command -v agy >/dev/null 2>&1; then
   left+=("sign in to Antigravity, unless you already have: agy login --no-browser")
 fi
+if [ "$(uname -s)" = Darwin ] || [ -n "$(ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null)" ]; then
+  left+=("the desktop apps, the first time: log out and in again, open them and sign in; what with-env sets does not reach them")
+fi
 if [ -z "$(git config --global --includes user.email 2>/dev/null)" ] && ! grep -qs '^GIT_AUTHOR_EMAIL=' "$config/env"; then
   left+=("git name and email in ~/.gitconfig.local")
 fi

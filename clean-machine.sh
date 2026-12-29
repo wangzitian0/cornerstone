@@ -2,6 +2,7 @@
 # Run ci.sh in an empty Ubuntu container, with podman or docker, as a normal user with sudo.
 #   ENGINE_ARGS, RUN_ARGS  extra arguments for the engine and for `run`
 #   EXTRA_CA               a CA bundle, for networks behind an inspecting proxy
+#   SERVER=1               a machine with no desktop; by default it has one, so the desktop apps install
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 engine="$(command -v podman || command -v docker)" || { echo "needs podman or docker" >&2; exit 2; }
@@ -12,7 +13,7 @@ engine="$(command -v podman || command -v docker)" || { echo "needs podman or do
 src="$(mktemp -d)"
 trap 'rm -rf "$src"' EXIT
 GIT_CONFIG_GLOBAL=/dev/null git clone -q --no-local "$here" "$src/cornerstone"
-args=(run --rm -e CI=true -v "$src/cornerstone:/src:ro")
+args=(run --rm -e CI=true -e "SERVER=${SERVER:-}" -v "$src/cornerstone:/src:ro")
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy; do
   [ -z "${!name:-}" ] || args+=(-e "$name=${!name}")
 done
@@ -30,5 +31,7 @@ fi
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq >/dev/null && apt-get install -y -qq sudo git ca-certificates >/dev/null
   useradd -m -s /bin/bash dev && echo "dev ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/dev
+  # What a desktop leaves for a login screen to offer: init.sh takes it to mean there is one.
+  [ -n "$SERVER" ] || { mkdir -p /usr/share/xsessions && printf "[Desktop Entry]\nType=Application\nName=probe\nExec=true\n" >/usr/share/xsessions/probe.desktop; }
   cp -R /src /home/dev/cornerstone && chown -R dev:dev /home/dev/cornerstone
   su dev -c "bash /home/dev/cornerstone/ci.sh"'

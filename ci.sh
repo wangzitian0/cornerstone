@@ -58,6 +58,22 @@ if [ "$(uname -s)" = Linux ]; then
   done
 fi
 
+# The desktop apps: there where there is a desktop, and not where there is none. This depends on
+# the vendors' servers, so a failure can be theirs.
+apps=(claude-desktop antigravity-app chatgpt)
+has_package() { dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'; }
+if [ "$(uname -s)" = Darwin ]; then
+  for app in Claude ChatGPT Antigravity; do [ -d "/Applications/$app.app" ] || fail "$app is not in /Applications"; done
+  echo "PASS: the desktop apps are installed"
+elif [ -n "$(ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null)" ]; then
+  for app in "${apps[@]}"; do has_package "$app" || fail "$app is not installed on a machine with a desktop"; done
+  sudo apt-get update -qq || fail "apt cannot read its sources after the desktop apps"
+  echo "PASS: a machine with a desktop gets the desktop apps, and apt still reads its sources"
+else
+  for app in "${apps[@]}"; do ! has_package "$app" || fail "$app was installed on a machine with no desktop"; done
+  echo "PASS: a machine without a desktop gets no desktop app"
+fi
+
 answer "python3 '$here/setup/tool_servers.py' --probe" || fail "a tool server is missing or does not answer"
 
 # A project's own version file wins, with nothing here knowing the project.
