@@ -211,6 +211,13 @@ if [ "${#have[@]}" -gt 0 ]; then
   printf '## This machine\n\n- A rule that stays on this machine.\n' >"$fresh/.config/cornerstone/rules.local.md"
   env -i HOME="$fresh" PATH="$PATH" TERM=dumb bash "$box/copy/process/install.sh" >/dev/null
   python3 "$box/copy/delivery.py" --home "$fresh" || fail "a client does not receive what was installed"
+  # Asked of Codex itself: a snapshot is written while a session runs, so looking for the file races it.
+  if command -v codex >/dev/null 2>&1; then
+    features="$(env -i HOME="$fresh" PATH="$PATH" TERM=dumb codex features list)" || fail "codex does not list its features"
+    grep -qE '^shell_snapshot ' <<<"$features" || fail "cannot tell: codex lists no shell_snapshot feature"
+    if grep -qE '^shell_snapshot(_v2)? .* true$' <<<"$features"; then fail "Codex would write exported variables into a file"; fi
+    echo "PASS: Codex writes no snapshot of the environment"
+  fi
   # The check has to fail for each client where nothing is installed, or its pass means nothing.
   code=0
   none="$(python3 "$box/copy/delivery.py" --home "$box/empty" 2>&1)" || code=$?

@@ -53,16 +53,23 @@ esac
 copy_file "$both" "$codex_home/AGENTS.md"
 copy_file "$both" "$HOME/.gemini/GEMINI.md"
 
-# Codex leaves skill descriptions out of what it sends unless this feature is off, and a model
-# picks a skill by its description.
+# Two Codex defaults are turned off:
+#   omit_skill_descriptions  leaves skill descriptions out of what it sends, and a model picks a
+#                            skill by its description;
+#   shell_snapshot           writes every exported variable, tokens too, into a file under
+#                            shell_snapshots while a session runs.
 codex="$(command -v codex || echo "$HOME/.local/bin/codex")" # a new machine's shell may not find it yet
-if grep -qE '^omit_skill_descriptions *= *false' "$codex_home/config.toml" 2>/dev/null; then
-  : # already off
-elif [ -x "$codex" ] && CODEX_HOME="$codex_home" "$codex" features disable omit_skill_descriptions >/dev/null 2>&1; then
-  echo "turned off omit_skill_descriptions in $codex_home/config.toml"
-else
-  echo "NOTE: Codex was not set to send skill descriptions: run this again once codex is installed"
-fi
+# Codex is asked what is on: a line in config.toml may sit under a profile and turn nothing off.
+features="$([ ! -x "$codex" ] || CODEX_HOME="$codex_home" "$codex" features list 2>/dev/null)" || features=""
+for feature in omit_skill_descriptions shell_snapshot; do
+  if grep -qE "^$feature .* false$" <<<"$features"; then
+    : # already off
+  elif [ -x "$codex" ] && CODEX_HOME="$codex_home" "$codex" features disable "$feature" >/dev/null 2>&1; then
+    echo "turned off $feature in $codex_home/config.toml"
+  else
+    echo "NOTE: Codex feature $feature was not turned off: run this again once codex is installed"
+  fi
+done
 
 for skill in "$here"/skills/*/; do
   name="$(basename "$skill")"
