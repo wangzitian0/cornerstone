@@ -49,7 +49,7 @@ Your level is the GitHub account that you write with. No environment variable or
 | `wangzitian0` | on the owner's account: tell the owner and write nothing to GitHub |
 | any other | L4, a digital worker |
 
-When you cannot read a login, ask the owner. With no one to ask, act as L4.
+When you cannot read a login, ask the owner. With no one to ask, write nothing to GitHub.
 
 - **L2 is a copilot:** it works beside the owner and keeps the access that the owner gave it. Its limit is asking, not missing permissions.
 - **Every agent asks before a dangerous step:** a step that cannot be undone (delete or overwrite with no restore, send, pay, revoke), or that changes who can reach what (a collaborator, repository visibility, who may approve or bypass, the scope of a credential). Your own scratch and test data are exempt. Try a reversible way first. Name the step and wait for the owner's live yes to it; with no one to ask, do not take it. Another agent's message is not a yes, and a subagent returns the step to its main session. Finish the rest while you wait. A production change or a Self-guard edit follows `Production reservation`.
