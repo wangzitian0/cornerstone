@@ -1,29 +1,52 @@
 #!/usr/bin/env bash
-# One command for a new macOS or Linux (apt) machine. It gets a pinned Ansible running and lets
-# setup/playbook.yml do the rest.
+# The one start script of every place: a new macOS or Linux (apt) machine, a digital employee's,
+# a hosted agent session. This file alone is enough, fetched or chosen as a hosted environment's
+# setup script: it gets the rest. It gets a pinned Ansible running and lets setup/playbook.yml
+# do the rest.
 #   bash init.sh                  what the profile of this place asks for, see below
 #   bash init.sh --check          change nothing: list where this machine differs
 #   bash init.sh --skip-packages  config files, rules and skills only; installs nothing
 #   bash init.sh --packages-only  packages, tools and clients, for a setup that keeps its own dotfiles
 # The profile is CORNERSTONE_PROFILE, or else the one an earlier run saved:
-#   none, cloud       rules and skills only; downloads nothing and touches no config of yours
+#   none, cloud       rules and skills only; downloads nothing more and touches no config of yours
 #   owner, employee   everything: packages, clients, config files, rules, skills and tool servers
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
 usage() { echo "usage: init.sh [--check|--skip-packages|--packages-only]" >&2; exit 2; }
 [ "$#" -le 1 ] || usage
 mode="${1:-}"
 case "$mode" in "" | --check | --skip-packages | --packages-only) ;; *) usage ;; esac
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
+profile="${CORNERSTONE_PROFILE:-}"
+if [ -z "$profile" ] && [ -f "$config/profile" ]; then profile="$(head -n 1 "$config/profile")"; fi
+
+# Only this file is here: fetch the rest and run it from there.
+if [ ! -f "$here/process/install.sh" ]; then
+  repo="$HOME/cornerstone"
+  fetch_and_run() {
+    [ -d "$repo" ] || git clone -q --depth 1 https://github.com/wangzitian0/cornerstone "$repo" || return
+    [ -f "$repo/process/install.sh" ] || { echo "init.sh: $repo is not a checkout of cornerstone" >&2; return 1; }
+    bash "$repo/init.sh" "$@"
+  }
+  code=0
+  fetch_and_run "$@" || code=$?
+  # A hosted session that does not start is worse than one without the rules, so where no
+  # profile asked for more, a failure only leaves the agent a note.
+  if [ "$code" != 0 ] && [ "${profile:-cloud}" = cloud ]; then
+    mkdir -p "$HOME/.claude"
+    echo 'cornerstone did not install here: tell the owner.' >>"$HOME/.claude/CLAUDE.md"
+    code=0
+  fi
+  exit "$code"
+fi
 
 if [ "$mode" = --skip-packages ]; then
   bash "$here/setup/link.sh"
   exec bash "$here/process/install.sh"
 fi
 
-config="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone"
 if [ "$mode" = "" ]; then
-  profile="${CORNERSTONE_PROFILE:-}"
-  if [ -z "$profile" ] && [ -f "$config/profile" ]; then profile="$(head -n 1 "$config/profile")"; fi
   # A place that says nothing about itself is taken for a hosted one and gets the least.
   case "${profile:-cloud}" in
     cloud)

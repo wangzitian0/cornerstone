@@ -29,9 +29,9 @@ CORNERSTONE_PROFILE=owner bash init.sh
 
 A name that is not in the table is an error. `owner` and `employee` are saved, so later runs need not say it again.
 
-**A cloud environment** of Claude Code takes [`cloud-setup.sh`](cloud-setup.sh): in the environment's settings, under Setup script, choose that file. Every environment takes the same one. Choosing a file replaces what the box held, so keep any lines of your own that were there. The script never stops a session from starting; where it fails, the session's instructions say so.
+**One script for every place.** [`init.sh`](init.sh) alone is enough: without the rest beside it, it fetches this repository to `~/cornerstone` and runs from there. A cloud environment of Claude Code takes it as its setup script: in the environment's settings, under Setup script, choose that file. Choosing a file replaces what the box held, so keep any lines of your own that were there. With no profile, a failure does not stop the session; its instructions say so. With a profile, it fails.
 
-The setup script runs before the dialog's variables are set, so a profile is a line in the script itself. Where a platform has set git up (it signs in to a proxy), its shell, git and ssh config are left alone. The result is cached, so a new rule reaches new sessions when the cache expires or the script changes.
+A cloud setup script runs before the dialog's variables are set, so a profile there is a line near the top of the script: `export CORNERSTONE_PROFILE=employee`. Where a platform has set git up (it signs in to a proxy), its shell, git and ssh config are left alone. The result is cached, so a new rule reaches new sessions when the cache expires or the script changes.
 
 ## A whole machine
 
