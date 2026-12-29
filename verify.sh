@@ -76,15 +76,18 @@ in_bare env CORNERSTONE_PROFILE=onwer bash "$box/copy/init.sh" </dev/null >/dev/
 [ "$code" = 2 ] || fail "a profile that does not exist exits $code, not 2"
 echo "PASS: with no profile only the rules and skills are installed, and a misspelled one is an error"
 
-# The one file that hosted environments choose installs, and a failure never stops a session.
-chosen="$box/chosen"
-mkdir "$chosen" "$chosen/broken" && ln -s "$box/copy" "$chosen/cornerstone" && mkdir "$chosen/broken/cornerstone"
-env -i HOME="$chosen" PATH="$PATH" TERM=dumb bash "$box/copy/cloud-setup.sh" </dev/null >/dev/null
-grep -q '/process/RULES.md' "$chosen/.claude/CLAUDE.md" || fail "cloud-setup.sh did not install the rules"
-env -i HOME="$chosen/broken" PATH="$PATH" TERM=dumb bash "$box/copy/cloud-setup.sh" </dev/null >/dev/null 2>&1 ||
-  fail "a failed cloud-setup.sh stops the session"
-grep -q 'did not install' "$chosen/broken/.claude/CLAUDE.md" || fail "a failed cloud-setup.sh left no note"
-echo "PASS: cloud-setup.sh installs, and a failure leaves a note instead of stopping the session"
+# init.sh alone, as a hosted environment takes it, gets the rest. A failure stops nothing
+# unless a profile asked for more.
+lone="$box/lone"
+mkdir -p "$lone/file" "$lone/ok" "$lone/broken/cornerstone"
+cp "$box/copy/init.sh" "$lone/file/" && ln -s "$box/copy" "$lone/ok/cornerstone"
+alone() { env -i HOME="$lone/$1" PATH="$PATH" TERM=dumb "${@:2}" bash "$lone/file/init.sh" </dev/null >/dev/null 2>&1; }
+alone ok || fail "init.sh alone does not run"
+grep -q '/process/RULES.md' "$lone/ok/.claude/CLAUDE.md" || fail "init.sh alone did not install the rules"
+alone broken || fail "a failed install of a hosted session stops it"
+grep -q 'did not install' "$lone/broken/.claude/CLAUDE.md" || fail "a failed install left no note"
+! alone broken CORNERSTONE_PROFILE=employee || fail "a failed install of a named profile passes"
+echo "PASS: init.sh alone installs, and only a named profile can fail a session's start"
 
 # A hosted container's git config, which signs commits and holds the proxy, is not replaced.
 hosted="$box/hosted"
