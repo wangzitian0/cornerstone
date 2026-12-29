@@ -38,9 +38,9 @@ Before writing a well-defined module, check whether a mature open-source package
 
 Example: an agent wrote more than a thousand lines of custom plan hashing, YAML duplicate-key parsing, and secret-loading loops. OpenTofu's built-in plan encryption, `yamllint` and `actionlint`, and the secret CLI's own `run` command already did all three.
 
-## Ask a person only before production changes
+## Ask a person before production changes and dangerous steps
 
-What production runs or stores changes only with an explicit yes: a deploy, a production secret or data write, a DNS or host change, a release that cannot be recalled. Publishing is such a release. Everything else is yours to finish, and a rule or check that holds other work for a person is a defect.
+What production runs or stores changes only with an explicit yes: a deploy, a production secret or data write, a DNS or host change, a release that cannot be recalled. Publishing is such a release. A step that cannot be undone, or that changes who can reach what, waits for a yes too (shared rules, `Agent levels`). Everything else is yours to finish, and a rule or check that holds other work for a person is a defect.
 
 Example: agents handed their owner decisions that had nothing to do with production more than twenty times. It was filed as a fault in the rules, to be fixed at their source.
 

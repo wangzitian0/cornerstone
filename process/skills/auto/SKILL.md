@@ -17,7 +17,7 @@ Run this after `ssot`. `auto` runs the fast local pre-flight check, drives the P
 
 **Merge to main is Stage 1 (Code Landed), not task completion.** Landing on main is a physical prerequisite for Step 5 (`smoke`: Preview/runtime log verification and the release train of the repository, if any). Task completion requires code landing and the probe of Complete (`ws-delivery-status --assert-complete`): the probe that the Workspace tier names, else a physical reality verification.
 
-- Merge only through a PR. The owner grants merge authority when every gate passes. Stop only for a production change (including a loosening Root self-guard edit), asking the owner once for the head SHA of that production change; then run `gh pr merge --match-head-commit`.
+- Merge only through a PR. The owner grants merge authority when every gate passes. Stop only for a production change (including a loosening Root self-guard edit) or a dangerous step (Root section `Agent levels`), asking the owner once for the head SHA of that production change; then run `gh pr merge --match-head-commit`.
 - Merge when ready, as the Root bullet `Review & merge` (section `Delivery and merge`) says. Then continue from the latest main.
 
 ## Loop
@@ -37,12 +37,11 @@ Run this after `ssot`. `auto` runs the fast local pre-flight check, drives the P
 
 ## When to stop
 
-Only the production reservation returns a decision to the owner (Root section `Production reservation`). Merge is not deploy. After the merge, report the merge SHA and the staging evidence. The `close` skill section 3 owns release-train production questions; other Repo-tier production paths (such as canonical release-checkout updates or npm publishes) follow Root `Production reservation`.
+Only the production reservation (Root section `Production reservation`) and a dangerous step (Root section `Agent levels`) return a decision to the owner. Merge is not deploy. After the merge, report the merge SHA and the staging evidence. The `close` skill section 3 owns release-train production questions; other Repo-tier production paths (such as canonical release-checkout updates or npm publishes) follow Root `Production reservation`.
 
-Stop the action, but do not ask the owner, in two cases:
+Stop the action, but do not ask the owner, for **another worker's issue lock**: an issue-prefixed worktree, an open PR, or a running process. Coordinate through the issue.
 
-- **Another worker's issue lock**: an issue-prefixed worktree, an open PR, or a running process. Coordinate through the issue.
-- **An irreversible step outside production**: for example a data deletion in a test or staging store. Find a reversible path first. A production deletion and a release that cannot be recalled are production changes.
+**An irreversible step outside production**, for example a data deletion in a staging store: find a reversible path first. Where none exists, it waits for the owner (Root section `Agent levels`). A production deletion and a release that cannot be recalled are production changes.
 
 A large impact or an unclear preference is not a stop reason. Choose, state the basis, and keep a way back.
 
