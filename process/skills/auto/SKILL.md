@@ -17,7 +17,7 @@ Run this after `ssot`. `auto` runs the fast local pre-flight check, drives the P
 
 **Merge to main is Stage 1 (Code Landed), not task completion.** Landing on main is a physical prerequisite for Step 5 (`smoke`: Preview/runtime log verification and the release train of the repository, if any). Task completion requires code landing and the probe of Complete (`ws-delivery-status --assert-complete`): the probe that the Workspace tier names, else a physical reality verification.
 
-- Merge only through a PR. The owner grants merge authority when every gate passes. Stop only for a production change (including a loosening Root self-guard edit), asking the owner once for the head SHA of that production change; then run `gh pr merge --match-head-commit`.
+- Merge only through a PR. The owner grants merge authority when every gate passes; an L4 merges nothing (Root section `Agent levels`). Stop only for a production change (including a loosening Root self-guard edit) or a dangerous step (Root section `Agent levels`), asking the owner once for the head SHA of that production change; then run `gh pr merge --match-head-commit`.
 - Merge when ready, as the Root bullet `Review & merge` (section `Delivery and merge`) says. Then continue from the latest main.
 
 ## Loop
@@ -30,23 +30,22 @@ Run this after `ssot`. `auto` runs the fast local pre-flight check, drives the P
    - Exit 2 (Production hold): A repository gate returns 2 only for a production change (`outcome="owner"`): report it and ask the owner once for that production change. A gate exit holding a non-production change is a defect: open an issue for it.
    - Exit 3 (Review or action required): Resolve review-set `review_required` (record an independent review of the head) or settle findings and fix checks or conflicts, push, and re-run. If it stays unresolved after three distinct recovery rounds, escalate to the Strongest tier or Suspend.
    - Exit 4 (Could not evaluate): The gate could not read a fact (gh, git, or the PR head). It is never a pass and never a wait. Fix the cause in `reasons[]`, then re-run. Do not merge.
-4. Fix and merge every non-production change without a question to the owner.
+4. Fix and merge every non-production change without a question to the owner; a dangerous step inside it still waits (Root section `Agent levels`).
 5. Merge. Verify with `ws-delivery-status` that the commit is merged on `origin/main` (exit 0, `CODE_LANDED_STAGE1`).
    Transition to Reality Probe or deployment verification before declaring task complete.
    When rework exposed a recurring defect where Root `Thin gates` keeps a check, fix the root cause or open an issue before `close`.
 
 ## When to stop
 
-Only the production reservation returns a decision to the owner (Root section `Production reservation`). Merge is not deploy. After the merge, report the merge SHA and the staging evidence. The `close` skill section 3 owns release-train production questions; other Repo-tier production paths (such as canonical release-checkout updates or npm publishes) follow Root `Production reservation`.
+Only the production reservation (Root section `Production reservation`) and a dangerous step (Root section `Agent levels`) return a decision to the owner. Merge is not deploy. After the merge, report the merge SHA and the staging evidence. The `close` skill section 3 owns release-train production questions; other Repo-tier production paths (such as canonical release-checkout updates or npm publishes) follow Root `Production reservation`.
 
-Stop the action, but do not ask the owner, in two cases:
+Stop the action, but do not ask the owner, for **another worker's issue lock**: an issue-prefixed worktree, an open PR, or a running process. Coordinate through the issue.
 
-- **Another worker's issue lock**: an issue-prefixed worktree, an open PR, or a running process. Coordinate through the issue.
-- **An irreversible step outside production**: for example a data deletion in a test or staging store. Find a reversible path first. A production deletion and a release that cannot be recalled are production changes.
+**An irreversible step outside production**, for example a data deletion in a staging store: find a reversible path first. Where none exists, it waits for the owner (Root section `Agent levels`). A production deletion and a release that cannot be recalled are production changes.
 
 A large impact or an unclear preference is not a stop reason. Choose, state the basis, and keep a way back.
 
-Gate code, gate data and tests, required-check workflows and release code are the agent's. Merge them after the independent read-only review that the reservation requires. A gate exit code, a label or a rule that holds a non-production PR for the owner is a defect. Merge the PR after the review, then fix the gate or the text.
+Gate code, gate data and tests, required-check workflows and release code are the agent's. Merge them after the independent read-only review that the reservation requires. A gate exit code, a label or a rule that holds a non-production PR for the owner is a defect (the asks of Root `Agent levels` are not such a rule). Merge the PR after the review, then fix the gate or the text.
 
 ## Report rules
 

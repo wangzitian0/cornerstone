@@ -6,7 +6,7 @@ description: Opt-in heavy-task orchestrator for the five-step flow. Senses physi
 # z: closed-loop execution engine
 
 Opt-in heavy-task orchestrator (`1. init -> 2. audit -> 3. ssot -> 4. auto -> 5. smoke`) for complex multi-step deliveries; skip for routine small edits.
-Do not pause to ask permission. Advance autonomously across all phases until `VERIFIED_COMPLETE`.
+Do not pause to ask permission, except as the Root sections `Production reservation` and `Agent levels` say. Advance autonomously across all phases until `VERIFIED_COMPLETE`.
 
 ## 1. Physical state sensing
 
@@ -54,7 +54,7 @@ A clean checkout of `main` reports `CODE_LANDED_STAGE1` for prior tasks. The too
 
 ## 3. Loop invariants
 
-1. **Continuous Autonomous Drive (Zero Decision Offloading)**: Never ask permission between phases. The agent owns technical execution end-to-end. Stop only for a production change (Root section `Production reservation`).
+1. **Continuous Autonomous Drive (Zero Decision Offloading)**: Never ask permission between phases. The agent owns technical execution end-to-end. Stop only for a production change (Root section `Production reservation`) or a dangerous step (Root section `Agent levels`).
 2. **Multi-Phase Goal Progression**: When goals require multiple phases, chain them sequentially through the state machine until all goals reach `VERIFIED_COMPLETE`.
 3. **Zero self-grading**: Completion requires `ws-delivery-status --assert-complete --reality-probe '<cmd>'` to exit 0 (`VERIFIED_COMPLETE`). Without `--assert-complete`, exit 0 means only Stage 1 Landed.
 4. **Anti-Exclusion Invariant**: Exclusion is not resolution; report skipped or exempted items honestly instead of hiding failures.
