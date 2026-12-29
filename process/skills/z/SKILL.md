@@ -6,7 +6,7 @@ description: Opt-in heavy-task orchestrator for the five-step flow. Senses physi
 # z: closed-loop execution engine
 
 Opt-in heavy-task orchestrator (`1. init -> 2. audit -> 3. ssot -> 4. auto -> 5. smoke`) for complex multi-step deliveries; skip for routine small edits.
-Do not pause to ask permission. Advance autonomously across all phases until `VERIFIED_COMPLETE`.
+Do not pause to ask permission, except as the Root sections `Production reservation` and `Agent levels` say. Advance autonomously across all phases until `VERIFIED_COMPLETE`.
 
 ## 1. Physical state sensing
 
