@@ -5,6 +5,23 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$here/../lib.sh"
 
+# with-env and the file of variables it reads, which stays outside the repository.
+link "$here/bin/with-env" "$HOME/.local/bin/with-env"
+env_file="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone/env"
+if [ ! -e "$env_file" ] && [ ! -L "$env_file" ]; then
+  mkdir -p "$(dirname "$env_file")"
+  chmod 700 "$(dirname "$env_file")"
+  (umask 077 && cp "$here/../.env.example" "$env_file")
+  echo "wrote $env_file: put your variables there, with-env reads it"
+fi
+
+# A container that a platform runs for you signs commits and reaches git through its own
+# settings; replacing them breaks both. A proxy that git signs in to is the sign of one.
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ] || git config --global --includes --get http.proxyAuthMethod >/dev/null 2>&1; then
+  echo "left alone: the shell, git and ssh config of this place belong to the platform that runs it"
+  exit 0
+fi
+
 # Tools write into these five (installers, `git config --global`, `gh auth login`), so each is a
 # file of its own that reads the shared one, never a link into this repository.
 note="# Reads the shared settings. Lines added here stay on this machine."
@@ -44,16 +61,6 @@ mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 include_file "$here/ssh/config" "$HOME/.ssh/config" "$note" "Include \"$here/ssh/config\""
 
 warn_changes "$(cd "$here/.." && pwd -P)" setup/zsh setup/git setup/ssh
-
-# with-env and the file of variables it reads, which stays outside the repository.
-link "$here/bin/with-env" "$HOME/.local/bin/with-env"
-env_file="${XDG_CONFIG_HOME:-$HOME/.config}/cornerstone/env"
-if [ ! -e "$env_file" ] && [ ! -L "$env_file" ]; then
-  mkdir -p "$(dirname "$env_file")"
-  chmod 700 "$(dirname "$env_file")"
-  (umask 077 && cp "$here/../.env.example" "$env_file")
-  echo "wrote $env_file: put your variables there, with-env reads it"
-fi
 
 if [ ! -e "$HOME/.gitconfig.local" ]; then
   printf '[user]\n\t# name = \n\t# email = \n' >"$HOME/.gitconfig.local"

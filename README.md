@@ -14,8 +14,30 @@ Two parts.
 ```bash
 sudo apt-get install -y git     # macOS: xcode-select --install
 git clone https://github.com/wangzitian0/cornerstone && cd cornerstone
-bash init.sh
+CORNERSTONE_PROFILE=owner bash init.sh
 ```
+
+## Profiles
+
+`init.sh` installs by what the place says it is: `CORNERSTONE_PROFILE`, or else what an earlier run saved in `~/.config/cornerstone/profile`.
+
+| Profile | For | Gets |
+|---|---|---|
+| none, or `cloud` | a hosted agent session, or any place that does not say | rules and skills; downloads nothing and touches no config |
+| `owner` | your own machine | everything |
+| `employee` | a digital employee's machine | everything |
+
+A name that is not in the table is an error. `owner` and `employee` are saved, so later runs need not say it again.
+
+**A cloud environment** of Claude Code takes this in its setup script field. The line never stops a session from starting; where it fails, the session's instructions say so:
+
+```bash
+{ [ -d ~/cornerstone ] || git clone -q --depth 1 https://github.com/wangzitian0/cornerstone ~/cornerstone; } && bash ~/cornerstone/init.sh || { mkdir -p ~/.claude && echo 'cornerstone did not install here: tell the owner.' >>~/.claude/CLAUDE.md; }
+```
+
+The setup script does not see the variables of the environment's dialog, so a profile goes on that line: `CORNERSTONE_PROFILE=employee bash ~/cornerstone/init.sh`. Where a platform has set git up (it signs in to a proxy), its shell, git and ssh config are left alone. The result is cached, so a new rule reaches new sessions when the cache expires or the script changes.
+
+## A whole machine
 
 `init.sh` asks for one thing that you may skip, a 1Password service account token, installs both parts, and ends with what only a person can do: signing in to the clients. It starts a pinned Ansible, and [`setup/playbook.yml`](setup/playbook.yml) does the rest, so running it again changes only what differs.
 
@@ -61,7 +83,7 @@ The token is `OP_SERVICE_ACCOUNT_TOKEN`, or the file `~/.config/cornerstone/op-t
 
 ## A new employee's identity
 
-Run `init.sh`, open a new `zsh`, and then give the employee its own accounts:
+Run `CORNERSTONE_PROFILE=employee bash init.sh`, open a new `zsh`, and then give the employee its own accounts:
 
 1. Git name and email, in `~/.gitconfig.local`, or as `GIT_AUTHOR_*` and `GIT_COMMITTER_*` in the env file. The latter win over every repository's own settings.
 2. Sign in to each client: `claude auth login`, `codex login`, `agy login`. On a machine without a browser: `codex login --device-auth`, `agy login --no-browser`. Claude Code also takes `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`); a first interactive start on a machine may still ask you to sign in.

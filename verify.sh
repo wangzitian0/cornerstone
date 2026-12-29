@@ -61,6 +61,32 @@ if command -v ssh >/dev/null 2>&1; then
 fi
 echo "PASS: git and ssh read the shared config through your files"
 
+# A place that does not say what it is gets the rules and skills, and nothing else.
+bare="$box/bare"
+mkdir "$bare"
+in_bare() { env -i HOME="$bare" PATH="$PATH" TERM=dumb "$@"; }
+in_bare bash "$box/copy/init.sh" </dev/null >/dev/null
+grep -qF "$box/copy/process/RULES.md" "$bare/.claude/CLAUDE.md" || fail "a place with no profile did not get the rules"
+[ -e "$bare/.claude/skills/init" ] || fail "a place with no profile did not get the skills"
+for f in .zshrc .zshenv .gitconfig .ssh/config .local/bin/with-env .local/bin/uv .config/cornerstone/profile; do
+  [ ! -e "$bare/$f" ] || fail "a place with no profile got $f"
+done
+code=0
+in_bare env CORNERSTONE_PROFILE=onwer bash "$box/copy/init.sh" </dev/null >/dev/null 2>&1 || code=$?
+[ "$code" = 2 ] || fail "a profile that does not exist exits $code, not 2"
+echo "PASS: with no profile only the rules and skills are installed, and a misspelled one is an error"
+
+# A hosted container's git config, which signs commits and holds the proxy, is not replaced.
+hosted="$box/hosted"
+mkdir "$hosted"
+printf '[http]\n\tproxyAuthMethod = basic\n' >"$hosted/.gitconfig"
+cp "$hosted/.gitconfig" "$box/hosted.gitconfig"
+env -i HOME="$hosted" PATH="$PATH" TERM=dumb bash "$box/copy/setup/link.sh" >/dev/null
+cmp -s "$hosted/.gitconfig" "$box/hosted.gitconfig" || fail "a platform's git config was replaced"
+for f in .zshrc .ssh/config; do [ ! -e "$hosted/$f" ] || fail "$f was written beside a platform's config"; done
+[ -e "$hosted/.local/bin/with-env" ] || fail "with-env was not linked beside a platform's config"
+echo "PASS: a platform's git config is left as it is"
+
 # What tools write into your own files stays out of the folder, and running the installers
 # again keeps it.
 install_again() {
