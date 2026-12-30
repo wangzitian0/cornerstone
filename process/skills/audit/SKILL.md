@@ -44,6 +44,8 @@ Focus adversarial review on the four highest-signal dimensions rather than filli
 
 ## Adaptive Review Flow
 
+Write each brief as the Root line `Subagent briefs` (section `Agent collaboration system`) says.
+
 1. **Discovery:** Dispatch parallel read-only scouts over the criteria above. Output defect hypotheses with exact `file#Lxx-Lyy` anchors and structured verdicts (`holds` / `breaks` / `unknown`).
 2. **Adversarial confrontation (when contested or high-risk):** Pair opposing scouts (Red Team vs Blue Team) on the same claim; disagreements isolate real risks.
 3. **Blind verification & Touch Reality:** Fresh read-only scouts blind-verify surviving broken claims while the main session executes read-only probes to confirm or reject each finding.

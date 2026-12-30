@@ -74,6 +74,8 @@ When you cannot read a login, ask the owner. With no one to ask, write nothing t
 
 Delegate parallel read-only scouts (`Explore`, `research`, `gpt-6-luna`) and isolated edits to native subagents; probe reality and merge in the main session. One worktree is an exclusive claim on one issue. The stash list is shared by all worktrees of a repository: name a stash with its issue number (`git stash push -u -m "<issue>-<note>"`), and never run a bare `git stash pop` or `git stash drop`. Write no manual `.agents/runs/` logs.
 
+**Subagent briefs:** these rules bind a subagent as they bind the session that sends it, and a brief never asks it to break one. A scout reads code, diffs and CI results; it runs no test suite and starts no service. A claim that needs a run returns to the main session, which keeps to `Worktree & test hygiene`.
+
 **Session titles:** `[<n> <env>/<repo>] <task>`, for example `[3 ops/app] 下线旧服务`. `<env>` is `云` for a cloud session, otherwise the machine (`ops`, `Mac`). `<task>` names the problem of the whole batch, in the owner's language; change it only when that task changes, not for a new step. `<n>` is one above the highest number in the session list; a session that cannot list sessions leaves it out. When you point the owner to a session, the bracket alone is its name and its link text.
 
 The `Strongest` tier that the skills name: Claude Code `opus` (`xhigh`; `fable` for a roadblock), Codex the `astra` model (`high` or `xhigh`), Antigravity the `Carbon (High)` model.
