@@ -147,12 +147,10 @@ A finding that is both a criterion and unfinished work becomes two records. One 
 
 Before ending the task, write a whole-task summary in the owner's language (and any format rules the Workspace tier adds), chunked for **screen-by-screen mobile review**:
 
-- **One screen, one review unit:** Separate blocks with `---`. Give each block a short plain-language heading and at most 3–4 single-sentence bullets (~8–12 short lines total; no wide tables or multi-sentence nested paragraphs) so a reader on a phone judges one block per screen without horizontal scrolling.
+- **One screen, one review unit:** Separate blocks with `---`. Give each block a short plain-language heading in the owner's language and at most 3–4 single-sentence bullets (~8–10 short lines total; no wide tables or multi-sentence nested paragraphs) so a reader on a phone judges one block per screen without horizontal scrolling.
+- **No inline jargon or wide technical blocks:** Do not expose internal state labels (`Complete`, `Suspend`), English template headers (`Falsification Probe`, `Target`, `Command`, `Physical Output`), raw 64-char digests, or horizontal-scroll code blocks in the chat summary. Put verbatim CLI commands and raw stdout probe outputs in the GitHub issue or PR comment, and link to that comment with clickable HTTPS links.
 - **Block order:**
-  1. **Outcome & Status** — one screen stating the task mode (`Complete` or `Suspend`), what the result means for the owner's goal, merge proof, and any single decision waiting on the owner.
-  2. **Deliverables (one screen per deliverable or key decision)** — what changed, causal reason, measured check output, and direct link (split across screens rather than cramming items together).
-  3. **Verification & Boundaries** — one screen naming where checks ran, sample size and data age, unverified oracles, and discarded findings.
-  4. **Falsification Probe** — one screen ending the report instead of formulaic prose:
-     - **Target**: What physical probe would expose if this change were secretly broken, empty, or un-deployed?
-     - **Command**: `<exact probe command>`
-     - **Physical Output**: `<raw stdout snippet proving non-empty real-world effect>`
+  1. **Conclusion & Next Decision** — one screen stating in plain words whether the goal is finished or paused waiting on an owner-only decision, what that means for the owner, the merge proof link, and the single decision requested (if any).
+  2. **Deliverables (one screen per deliverable or key decision)** — what changed, why it mattered, the measured result in one short line, and a direct clickable link.
+  3. **Verification & Boundaries** — one screen naming where checks ran, what was not verified, and any discarded findings.
+  4. **How It Was Checked** — one short screen describing the live check that would expose a broken or empty change, its plain-language result, and a clickable link to the issue or PR comment holding the exact command and raw output.
