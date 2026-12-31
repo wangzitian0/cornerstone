@@ -145,9 +145,14 @@ A finding that is both a criterion and unfinished work becomes two records. One 
 
 ## 7. Report
 
-Report in the owner's language and in the format that the Workspace tier defines. Show the mode, merge proof, verification that ran on which machine, the oracles you did not touch, the sample size, the data age, and the discarded findings.
+Before ending the task, write a whole-task summary in the owner's language (and any format rules the Workspace tier adds), chunked for **screen-by-screen mobile review**:
 
-End with the **Falsification Probe** instead of formulaic prose:
-- **Target**: What physical probe would expose if this change were secretly broken, empty, or un-deployed?
-- **Command**: `<exact probe command>`
-- **Physical Output**: `<raw stdout snippet proving non-empty real-world effect>`
+- **One screen, one review unit:** Separate blocks with `---`. Give each block a short plain-language heading and at most 3–4 single-sentence bullets (~8–12 short lines total; no wide tables or multi-sentence nested paragraphs) so a reader on a phone judges one block per screen without horizontal scrolling.
+- **Block order:**
+  1. **Outcome & Status** — one screen stating the task mode (`Complete` or `Suspend`), what the result means for the owner's goal, merge proof, and any single decision waiting on the owner.
+  2. **Deliverables (one screen per deliverable or key decision)** — what changed, causal reason, measured check output, and direct link (split across screens rather than cramming items together).
+  3. **Verification & Boundaries** — one screen naming where checks ran, sample size and data age, unverified oracles, and discarded findings.
+  4. **Falsification Probe** — one screen ending the report instead of formulaic prose:
+     - **Target**: What physical probe would expose if this change were secretly broken, empty, or un-deployed?
+     - **Command**: `<exact probe command>`
+     - **Physical Output**: `<raw stdout snippet proving non-empty real-world effect>`
